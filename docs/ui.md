@@ -10,10 +10,11 @@ Classic places the current cover inside the record and keeps its rim and center
 hole visible. With **Show album art** off or no cover available, Classic shows
 the record illustration.
 
-In Classic, the volume keys show a white panel over the audio details and
-timeline. The number beside the format is the current volume. The bar shows
-the level between the outline and filled speaker icons. The timeline returns
-when the native dialog closes.
+In Classic, the volume keys show the level next to the audio format details
+and fill the timeline bar to match. The playback times give way to the status
+bar speaker icons. The quiet speaker has no waves and the maximum speaker is
+filled with black and draws the waves. The playback times return when the
+native dialog closes.
 
 Home shows the last cover cached in memory by Classic or Artwork. With
 **Show album art** off or no cover cached yet, Home shows the record illustration.

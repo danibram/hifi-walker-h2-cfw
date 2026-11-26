@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-dev.3 — Volume controls in the timeline
+
+- Draw volume in the normal Now Playing footer. The playback times give way
+  to the status bar's speaker icons, with a quiet speaker at the left and a
+  filled speaker with waves at the right.
+
 ## 0.2.0-dev.2 — Classic volume
 
 - Volume keys open a white panel in Classic Now Playing. It keeps the audio

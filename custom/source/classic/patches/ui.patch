@@ -161,7 +161,7 @@
 +         .quality = quality,
 +         .art = classic_current_art(active),
 +     };
-+     classic_draw(s, &playback);
++     classic_draw(s, &playback, classic_volume_level());
 +     return;
 + }
 + if (playback_view == VIEW_ARTWORK) {

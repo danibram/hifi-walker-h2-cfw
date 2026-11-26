@@ -273,7 +273,9 @@ static void classic_progress(Surface *surface, int fill)
     }
 }
 
-static void classic_draw(Surface *surface, const ClassicPlayback *playback)
+static void classic_volume_controls(Surface *surface, const char *quality_text, int level);
+
+static void classic_draw(Surface *surface, const ClassicPlayback *playback, int volume)
 {
     if (!surface || !surface->pixels || surface->busy ||
         surface->width <= 0 || surface->width > CLASSIC_PANEL_RIGHT ||
@@ -301,6 +303,12 @@ static void classic_draw(Surface *surface, const ClassicPlayback *playback)
                  playback->track_label, CLASSIC_SECONDARY);
     classic_transport(surface, playback->transport_status);
     rect(surface, CLASSIC_INFO_X, 89, CLASSIC_CONTENT_RIGHT - CLASSIC_INFO_X, 1, CLASSIC_DIVIDER);
+
+    if (volume >= 0) {
+        classic_volume_controls(surface, playback->quality, volume);
+        return;
+    }
+
     classic_text(surface, CLASSIC_MARGIN, CLASSIC_QUALITY_Y, CLASSIC_CONTENT_RIGHT,
                  playback->quality, CLASSIC_SECONDARY);
 
