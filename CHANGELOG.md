@@ -1,7 +1,16 @@
 # Changelog
 
-## 0.2.0-dev.3 — Volume controls in the timeline
+## 0.2.0-dev.3 — Classic UI and volume controls
 
+- Match the blue play and gray pause icons in the silver status bar to the
+  size used in Classic Now Playing. Both line up with the battery.
+- Use right-aligned **On** and **Off** labels in Bluetooth and other settings
+  that share HiBy's switch graphics.
+- Follow HiBy's image selection for album covers in Classic and Artwork.
+  Accept the native 32-bit cover buffer when its pixel format field is unset,
+  and refresh the cached thumbnail when HiBy publishes new artwork.
+- Fill Classic's artwork square with the current cover. Center smaller covers
+  at their decoded size.
 - Draw volume in the normal Now Playing footer. The playback times give way
   to the status bar's speaker icons, with a quiet speaker at the left and a
   filled speaker with waves at the right.

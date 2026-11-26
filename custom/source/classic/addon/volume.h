@@ -1,6 +1,5 @@
 enum {
     VOLUME_MAX = 100,
-    VOLUME_ICON_SIZE = 16,
     VOLUME_DIALOG_OWNER = 0x20,
     VOLUME_DIALOG_GROUP = 0x28,
     VOLUME_DIALOG_ID = 0x34,
@@ -9,8 +8,6 @@ enum {
     VOLUME_DIALOG_TEXT = 0x10,
     PLAYBACK_OWNER = 0x04,
     VIEW_BACKGROUND = 0x40,
-    TOPBAR_SPEAKER = 0x98,
-    TOPBAR_MUTE = 0x9c,
 };
 
 static int classic_volume_dialog_id = -1;
@@ -28,18 +25,14 @@ static int classic_volume_level(void)
     return level < 0 ? 0 : level > VOLUME_MAX ? VOLUME_MAX : level;
 }
 
-static void classic_volume_icon(Surface *surface, const ClassicBitmap *icon, int left, int top)
+static void classic_volume_icon(Surface *surface, int resource, int left, int top)
 {
-    if (!icon || !icon->pixels || icon->bytes_per_pixel != 4 ||
-        icon->width != VOLUME_ICON_SIZE || icon->height != VOLUME_ICON_SIZE ||
-        icon->size_bytes < VOLUME_ICON_SIZE * VOLUME_ICON_SIZE * sizeof(u32))
-        return;
-
-    for (int y = 0; y < VOLUME_ICON_SIZE && top + y < surface->height; ++y) {
+    const u8 *mask = classic_native_volume_alpha[resource - STATUS_SPEAKER];
+    for (int y = 0; y < STATUS_VOLUME_ICON_SIZE && top + y < surface->height; ++y) {
         u32 *destination = surface->pixels + (top + y) * surface->width;
-        const u32 *source = icon->pixels + y * VOLUME_ICON_SIZE;
-        for (int x = 0; x < VOLUME_ICON_SIZE && left + x < surface->width; ++x) {
-            const unsigned opacity = ((source[x] >> 24) + 4) >> 3;
+        const u8 *source = mask + y * STATUS_VOLUME_ICON_SIZE;
+        for (int x = 0; x < STATUS_VOLUME_ICON_SIZE && left + x < surface->width; ++x) {
+            const unsigned opacity = (source[x] + 4) >> 3;
             if (opacity)
                 destination[left + x] = classic_mix(destination[left + x], 0, opacity);
         }
@@ -56,19 +49,12 @@ static void classic_volume_controls(Surface *surface, const char *quality_text, 
     classic_text(surface, label_x, CLASSIC_QUALITY_Y, CLASSIC_CONTENT_RIGHT, label, CLASSIC_SECONDARY);
     classic_progress(surface, classic_progress_width(level, VOLUME_MAX, CLASSIC_PROGRESS_WIDTH));
 
-    void *topbar = ((void *(*)(void))0x4797c0)();
-    if (!topbar)
-        return;
-
-    const ClassicBitmap *mute = field(topbar, TOPBAR_MUTE);
-    const ClassicBitmap *speaker = field(topbar, TOPBAR_SPEAKER);
     const int left = CLASSIC_MARGIN;
-    const int right = CLASSIC_CONTENT_RIGHT - VOLUME_ICON_SIZE;
+    const int right = CLASSIC_CONTENT_RIGHT - STATUS_VOLUME_ICON_SIZE;
     const int top = CLASSIC_TIMES_Y;
-    // The mute bitmap supplies the solid speaker body. The speaker bitmap adds the waves.
-    classic_volume_icon(surface, mute, left, top);
-    classic_volume_icon(surface, speaker, right, top);
-    classic_volume_icon(surface, mute, right, top);
+    classic_volume_icon(surface, STATUS_MUTE, left, top);
+    classic_volume_icon(surface, STATUS_SPEAKER, right, top);
+    classic_volume_icon(surface, STATUS_MUTE, right, top);
 }
 
 int classic_volume_refresh(void *dialog)

@@ -2,26 +2,34 @@
 
 ## Scope
 
-The first public release is a **source release** from the `H2-Firmware-Lab`
-directory. Include the reviewed Classic source and patch series, builder,
-source hashes, editor, tests, documentation, and source tags. Point builders
-to HiFi Walker for the exact stock image and to Valkavalhalla for the inherited
-R11 source in the R12 archive. [Build inputs and credits](../README.md)
+Publish the reviewed Classic source and patch series, builder, source hashes,
+editor, tests, documentation, and source tags from the `H2-Firmware-Lab`
+directory. The release history starts with four entries.
+
+| Tag | Release |
+| --- | --- |
+| `stock-v2.3` | Official HiFi Walker H2 USB-C V2.3 and its SHA-256 |
+| `r12-reference` | Valkavalhalla’s Cassette R12 patch scripts and upstream download |
+| `v0.1.0` | Classic playback fixes and source archive |
+| `v0.2.0-dev.3` | Classic UI preview, source archive, build information, and firmware checksum |
+
+Attach approved firmware and source archives to the corresponding GitHub
+release. Keep the links to the official stock image and inherited source
+available for builders. [Build inputs and credits](../README.md)
 
 Keep these files local.
 
-- Stock, R11, R12, and Classic firmware images, binary deltas, extracted
-  executables and filesystems, and compiled add-ons.
+- Intermediate firmware images, binary deltas, extracted executables and
+  filesystems, and compiled add-ons.
 - The inherited R11 archive and fixtures, Fathom and Rockbox bundles,
   recovery tools, bootloader dumps, device backups, and previous SD updates.
 - Personal configurations, test media, and local font files, including
   Helvetica and the Chicago variants.
 
 The downstream diffs include some inherited lines as context or removals.
-Confirm permission to distribute them with Valkavalhalla and retain any
-required notices. Choose a license for the project's own code and documentation
-before the public source release. Review the source permissions independently
-of the inherited font license. [Original release](https://www.reddit.com/r/DigitalAudioPlayer/comments/1we7ioe/hifi_walker_h2_custom_firmware_screenoff_controls/) ·
+Retain the upstream credits and any required notices. Review permissions
+for the upstream code, stock firmware, and inherited fonts separately from
+the license for Classic's own code and documentation. [Original release](https://www.reddit.com/r/DigitalAudioPlayer/comments/1we7ioe/hifi_walker_h2_custom_firmware_screenoff_controls/) ·
 [GitHub licensing guide](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository)
 
 ## From a local snapshot to a release
@@ -75,9 +83,9 @@ gh attestation verify "$archive" --repo "$repo" \
 ```
 
 The attached archive is the file covered by these checks. GitHub generates
-its standard **Source code** downloads on request. For a future firmware
-download, build and attest the exact `.upt` in the workflow for its tag after
-resolving distribution permissions for the firmware inputs and output.
+its standard **Source code** downloads on request. For firmware downloads,
+check the separate firmware SHA-256 and use `BUILD-INFO.txt` to identify the
+source commit.
 [Release integrity checks](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity) ·
 [Attestation verification options](https://cli.github.com/manual/gh_attestation_verify)
 

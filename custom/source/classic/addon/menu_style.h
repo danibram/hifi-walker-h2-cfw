@@ -18,6 +18,38 @@ static int menu_path_ends_with(const char *path, const char *suffix)
     return end == path || end[-1] == '/' || end[-1] == '\\';
 }
 
+enum { MENU_TOGGLE_WIDTH = 48, MENU_TOGGLE_HEIGHT = 23 };
+
+static void classic_style_menu_toggle(u32 *pixels, const char *label)
+{
+    enum { COVERAGE_STRIDE = MENU_TOGGLE_WIDTH + 2 };
+    u8 coverage[COVERAGE_STRIDE * (MENU_TOGGLE_HEIGHT + 2)] = {0};
+    Surface sprite = { .pixels = pixels, .width = MENU_TOGGLE_WIDTH, .height = MENU_TOGGLE_HEIGHT };
+    const int right = MENU_TOGGLE_WIDTH - 4;
+    rect(&sprite, 0, 0, sprite.width, sprite.height, 0);
+    classic_text(&sprite, right - classic_text_width(label), (sprite.height - UI_GLYPH_SIZE) / 2,
+                 right, label, 0xffffff);
+
+    // HiBy can use the same resource on both the light and selected rows.
+    // A one-pixel edge keeps the letters legible when the background changes.
+    for (int y = 0; y < sprite.height; ++y)
+        for (int x = 0; x < sprite.width; ++x)
+            coverage[(y + 1) * COVERAGE_STRIDE + x + 1] = (u8)pixels[y * sprite.width + x];
+
+    for (int y = 0; y < sprite.height; ++y) {
+        for (int x = 0; x < sprite.width; ++x) {
+            const u8 *sample = coverage + (y + 1) * COVERAGE_STRIDE + x + 1;
+            unsigned alpha = *sample;
+            if (sample[-1] > alpha) alpha = sample[-1];
+            if (sample[1] > alpha) alpha = sample[1];
+            if (sample[-COVERAGE_STRIDE] > alpha) alpha = sample[-COVERAGE_STRIDE];
+            if (sample[COVERAGE_STRIDE] > alpha) alpha = sample[COVERAGE_STRIDE];
+            const u32 color = classic_mix(CLASSIC_MENU_SELECTED_TEXT, CLASSIC_MENU_TEXT, (*sample + 4) >> 3);
+            pixels[y * sprite.width + x] = alpha ? (alpha << 24) | color : 0;
+        }
+    }
+}
+
 static void classic_style_menu_bitmap(const char *path, ClassicBitmap *bitmap)
 {
     if (!path || !bitmap || !bitmap->pixels || bitmap->bytes_per_pixel != 4)
@@ -25,6 +57,15 @@ static void classic_style_menu_bitmap(const char *path, ClassicBitmap *bitmap)
 
     const int width = bitmap->width;
     const int height = bitmap->height;
+    if (width == MENU_TOGGLE_WIDTH && height == MENU_TOGGLE_HEIGHT &&
+        bitmap->size_bytes >= (u32)(width * height * 4)) {
+        if (menu_path_ends_with(path, "list/on.png"))
+            classic_style_menu_toggle((u32 *)bitmap->pixels, "On");
+        else if (menu_path_ends_with(path, "list/off.png"))
+            classic_style_menu_toggle((u32 *)bitmap->pixels, "Off");
+        return;
+    }
+
     const int background = width == 320 && height == 240 &&
                            menu_path_ends_with(path, "list/bg.png");
     const int selection = width == 318 && height == 31 &&
