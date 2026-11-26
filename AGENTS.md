@@ -1,0 +1,5 @@
+# H2 Classic
+
+- **Firmware stock.** Genera cada compilación desde una copia limpia de la última versión oficial de HiBy compatible con la revisión de hardware objetivo. Identifica la base por versión y SHA-256. Mantén las modificaciones como parches reproducibles y verifica los archivos y las imágenes que modifica el paquete final. Cuando salga una base oficial nueva, adapta y valida los parches antes de adoptarla.
+- **Rendimiento.** Prioriza la respuesta de la rueda y los botones, el desplazamiento fluido de los menús y la continuidad del audio. Mantén las lecturas de disco, el análisis de configuración y el trabajo pesado fuera de las rutas de dibujo y entrada. Compara con el firmware oficial en el H2 cuando un cambio afecte esas rutas.
+- **Interfaz configurable.** Expón los colores, la geometría y los recursos visuales mediante archivos editables siempre que el H2 pueda aplicarlos con bajo coste. Para los ajustes que admitan recarga, conserva una opción explícita en el dispositivo. Lee y valida el archivo al pulsarla, aplica el diseño completo en memoria y conserva el último diseño válido si hay un error.

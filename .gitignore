@@ -1,0 +1,29 @@
+# Local inputs, outputs, recovery tools, and device-specific data.
+/firmware/
+/backups/
+/archive/
+/recovery/
+/custom/source/r11-source/
+/custom/source/classic/preview.png
+
+# Firmware images and compiled or generated build artifacts.
+*.upt
+*.elf
+*.ubi
+*.ubifs
+*.img
+*.bin
+*.ttf
+*.ttc
+*.otf
+*.tar.gz
+*.zip
+/analysis28/
+/deliverables/
+/validation/
+
+# Host-generated files.
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
