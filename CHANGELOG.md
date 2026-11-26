@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — H2 Classic
 
-- Add a blue Bluetooth medallion and a gray speaker medallion to the status bar.
+- Split Home with album artwork, restyled library and settings menus, and
+  updated playback, Bluetooth, speaker, and battery icons.
+- Four Now Playing views, including Classic with square artwork and volume
+  controls in the playback timeline.
+- Custom fonts from the microSD card and configurable layouts through
+  the visual editor and **Reload Classic UI**.
+- MP3 bitrate and VBR display, sample rate fallback, and cached Album Artist
+  metadata in Recently Played.
 
 ## 0.2.0-dev.3 — Classic UI and volume controls
 

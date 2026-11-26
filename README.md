@@ -5,7 +5,7 @@
 Custom firmware patches for the **HiFi Walker H2 USB-C** on HiBy V2.3,
 building on Valkavalhalla's H2 Cassette.
 
-[Download the Classic UI preview](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.3) ·
+[Download H2 Classic](https://github.com/danibram/hifi-walker-h2-cfw/releases/latest) ·
 [Installation and rollback](CONTRIBUTING.md#install-a-test-build) ·
 [All releases](https://github.com/danibram/hifi-walker-h2-cfw/releases)
 
@@ -22,10 +22,12 @@ building on Valkavalhalla's H2 Cassette.
 - **Volume in the playback timeline.** In Classic, pressing a volume key
   shows the level beside the audio format and uses the progress bar as a
   volume meter until the dialog closes.
-- **Custom fonts and layouts.** Switch fonts on the player, or use the
-  [visual editor](custom/source/classic/editor.html) to adjust supported
-  colors and positions. Export `classic-ui.cfg` to the microSD and apply it
-  from **Reload Classic UI**. [Customization guide](docs/ui.md)
+- **Custom fonts from the microSD card.** Copy your own font files to
+  `fonts/` and switch between them on the player, without rebuilding the
+  firmware. [Setup instructions](#custom-fonts)
+- **Custom layouts.** Use the [visual editor](custom/source/classic/editor.html)
+  to adjust supported colors and positions. Export `classic-ui.cfg` to the
+  microSD and apply it from **Reload Classic UI**. [Customization guide](docs/ui.md)
 - **Playback information fixes.** See MP3 bitrate and VBR, with a sample
   rate fallback when HiBy omits it. Recently Played reuses cached Album
   Artist metadata. The selected Now Playing view draws as soon as it opens.
@@ -35,6 +37,9 @@ controls, seek preview, and folder track numbering. HiBy handles audio
 playback and Bluetooth. [Upstream changes and credits](CHANGELOG.md#cassette-r12--valkavalhalla)
 
 ## Custom fonts
+
+I've added the fonts that worked well for me on the H2 to the
+[fonts folder](https://github.com/danibram/hifi-walker-h2-cfw/tree/main/fonts).
 
 1. Create a `fonts` folder at the root of the microSD card.
 2. Copy a `.ttf`, `.otf`, or `.ttc` file directly into that folder.
@@ -50,15 +55,14 @@ Jayvee Enaguas from the 2018 CC0 1.0 release.
 
 | Release | What it contains |
 | --- | --- |
-| [Classic UI preview](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.3) | Classic interface and playback fixes, with an installable `.upt`. |
-| [Classic UI dev.1](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.1) | Experimental Home, four Now Playing views, and font switching. |
+| [H2 Classic v0.3.0](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.3.0) | Classic UI, custom fonts and layouts, and playback information fixes, with an installable `.upt`. |
 | [Classic v0.1.0](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.1.0) | Playback fixes on the Cassette interface, with source and build scripts. |
 | [Cassette R12](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/r12-reference) | Valkavalhalla's R12 patch scripts and upstream download. |
 | [Official V2.3](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/stock-v2.3) | HiFi Walker's stock firmware for the supported H2 USB-C revision. |
 
 See the [changelog](CHANGELOG.md) for details. The Git tags identify source
 snapshots. Each new build displays its Classic version in the firmware
-information screen, for example `V2.3 C0.2.0-dev.3`.
+information screen, for example `V2.3 C0.3.0`.
 
 ## Supported base and build inputs
 

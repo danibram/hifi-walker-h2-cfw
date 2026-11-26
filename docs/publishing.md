@@ -12,6 +12,7 @@ directory. The release history starts with four entries.
 | `r12-reference` | Valkavalhalla’s Cassette R12 patch scripts and upstream download |
 | `v0.1.0` | Classic playback fixes and source archive |
 | `v0.2.0-dev.3` | Classic UI preview, source archive, build information, and firmware checksum |
+| `v0.3.0` | H2 Classic release with an installable update, source archive, and checksums |
 
 Attach approved firmware and source archives to the corresponding GitHub
 release. Keep the links to the official stock image and inherited source
@@ -71,7 +72,7 @@ The SHA used for verification comes from Git.
 
 ```sh
 repo=OWNER/REPO
-tag=v0.2.0-dev.2
+tag=v0.3.0
 commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
 archive="H2-Classic-$tag-source.tar.gz"
 gh release verify "$tag" --repo "$repo"
