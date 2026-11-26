@@ -1,13 +1,13 @@
 # H2 Classic
 
+![H2 Classic Now Playing screen](now-playing.png)
+
 Custom firmware patches for the **HiFi Walker H2 USB-C** on HiBy V2.3,
 building on Valkavalhalla's H2 Cassette.
 
 [Download the Classic UI preview](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.3) ·
 [Installation and rollback](CONTRIBUTING.md#install-a-test-build) ·
 [All releases](https://github.com/danibram/hifi-walker-h2-cfw/releases)
-
-![H2 Classic Now Playing screen](now-playing.png)
 
 ## What H2 Classic adds
 
@@ -42,9 +42,8 @@ playback and Bluetooth. [Upstream changes and credits](CHANGELOG.md#cassette-r12
    cycle through **Classic**, **HiBy (stock)**, and the fonts on the card.
    The selected font applies immediately to menus, lists, and Now Playing.
 
-Download [Pixel Operator Regular](fonts/PixelOperator.ttf?raw=true) or
-[Pixel Operator Mono 8](fonts/PixelOperatorMono8.ttf?raw=true) to try it.
-Both are by Jayvee Enaguas and come from the 2018 CC0 1.0 release.
+Download [Pixel Operator Regular](fonts/PixelOperator.ttf?raw=true) by
+Jayvee Enaguas from the 2018 CC0 1.0 release.
 [License](fonts/PixelOperator-LICENSE.txt) · [Font family](https://www.dafont.com/pixel-operator.font)
 
 ## Releases
@@ -52,6 +51,7 @@ Both are by Jayvee Enaguas and come from the 2018 CC0 1.0 release.
 | Release | What it contains |
 | --- | --- |
 | [Classic UI preview](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.3) | Classic interface and playback fixes, with an installable `.upt`. |
+| [Classic UI dev.1](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.2.0-dev.1) | Experimental Home, four Now Playing views, and font switching. |
 | [Classic v0.1.0](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/v0.1.0) | Playback fixes on the Cassette interface, with source and build scripts. |
 | [Cassette R12](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/r12-reference) | Valkavalhalla's R12 patch scripts and upstream download. |
 | [Official V2.3](https://github.com/danibram/hifi-walker-h2-cfw/releases/tag/stock-v2.3) | HiFi Walker's stock firmware for the supported H2 USB-C revision. |

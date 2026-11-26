@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a blue Bluetooth medallion and a gray speaker medallion to the status bar.
+
+## 0.2.0-dev.3 — Classic UI and volume controls
+
 - Match the blue play and gray pause icons in the silver status bar to the
   size used in Classic Now Playing. Both line up with the battery.
 - Use right-aligned **On** and **Off** labels in Bluetooth and other settings
@@ -11,9 +15,6 @@
   and refresh the cached thumbnail when HiBy publishes new artwork.
 - Fill Classic's artwork square with the current cover. Center smaller covers
   at their decoded size.
-
-## 0.2.0-dev.3 — Volume controls in the timeline
-
 - Draw volume in the normal Now Playing footer. The playback times give way
   to the status bar's speaker icons, with a quiet speaker at the left and a
   filled speaker with waves at the right.
