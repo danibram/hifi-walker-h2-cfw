@@ -10,7 +10,7 @@
 | Order of downstream patches | [patches/series](custom/source/classic/patches/series) |
 | Package checks and firmware version | [Release patch](custom/source/classic/patches/release.patch) and [VERSION](VERSION) |
 | Inherited R11 baseline | Local `H2_R11_SOURCE` directory from the R12 source archive, verified against [r11-source.sha256](custom/source/classic/r11-source.sha256) |
-| Current build entry points | [build.sh](custom/source/classic/build.sh) and [build-docker.sh](custom/build-docker.sh) |
+| Current build entry points | [Repository build](build) and [direct Linux build](custom/source/classic/build.sh) |
 
 The build verifies and copies the pinned R11 files into a fresh work
 directory and applies the listed patches in order. Put independent
@@ -39,7 +39,7 @@ MIPS32r2 little-endian, verifies the original instruction at each patch site,
 and injects the add-on into the stock ELF. It runs the MIPS regressions,
 rebuilds the filesystem, and checks the final package against stock.
 
-Use `sh custom/build-docker.sh` for a container build. Use a direct Linux
+Use `./build` for a container build. Use a direct Linux
 build to keep the staged tree and failure logs for inspection. Install
 `mtd-utils` with LZO and DejaVu Sans, then use a Python
 environment with `ubi_reader`, `pyelftools`, `unicorn`, `ziglang`, and `pillow`.

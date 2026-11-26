@@ -5,10 +5,17 @@ enum {
     CLASSIC_MARGIN = 14,
     CLASSIC_CONTENT_RIGHT = CLASSIC_PANEL_RIGHT - CLASSIC_MARGIN,
     CLASSIC_ART_SIZE = 100,
+    CLASSIC_ART_BACKDROP = 0x20484b,
     CLASSIC_INFO_X = 130,
+    CLASSIC_TRANSPORT_SIZE = 13,
     CLASSIC_TITLE_HEIGHT = 24,
     CLASSIC_QUALITY_Y = 169,
 };
+
+typedef struct {
+    int size;
+    u32 pixels[CLASSIC_ART_SIZE * CLASSIC_ART_SIZE];
+} ClassicThumbnail;
 
 typedef struct {
     int elapsed_ms;
@@ -16,7 +23,7 @@ typedef struct {
     int transport_status;
     const char *track_label;
     const char *quality;
-    const u32 *art;
+    const ClassicThumbnail *art;
 } ClassicPlayback;
 
 static u32 classic_mix(u32 color, u32 accent, unsigned weight)
@@ -100,53 +107,47 @@ static void classic_text(Surface *surface, int x, int y, int right, const char *
     }
 }
 
-typedef enum { CLASSIC_ART_SQUARE, CLASSIC_ART_DISC } ClassicArtShape;
-
-static void classic_art(Surface *surface, const u32 *art, int origin_x, int origin_y,
-                        ClassicArtShape shape)
+static void classic_art(Surface *surface, const ClassicThumbnail *art, int origin_x, int origin_y,
+                        int size)
 {
-    const int width = surface->width - origin_x < CLASSIC_ART_SIZE
-        ? surface->width - origin_x : CLASSIC_ART_SIZE;
-    const int height = surface->height - origin_y < CLASSIC_ART_SIZE
-        ? surface->height - origin_y : CLASSIC_ART_SIZE;
+    const int width = surface->width - origin_x < size ? surface->width - origin_x : size;
+    const int height = surface->height - origin_y < size ? surface->height - origin_y : size;
     if (width <= 0 || height <= 0)
         return;
 
-    if (art && shape == CLASSIC_ART_SQUARE) {
+    if (art) {
         for (int y = 0; y < height; ++y) {
             u32 *destination = surface->pixels + (origin_y + y) * surface->width + origin_x;
-            const u32 *source = art + y * CLASSIC_ART_SIZE;
-            for (int x = 0; x < width; ++x)
-                destination[x] = source[x];
+            if (art->size == size) {
+                const u32 *source = art->pixels + y * size;
+                for (int x = 0; x < width; ++x)
+                    destination[x] = source[x];
+            } else {
+                const u32 *source = art->pixels + (y * art->size / size) * art->size;
+                for (int x = 0; x < width; ++x)
+                    destination[x] = source[x * art->size / size];
+            }
         }
         return;
     }
 
-    enum { DISC_RADIUS = 37, COVER_RADIUS = DISC_RADIUS - 1, SPINDLE_RADIUS = 3 };
+    enum { DISC_RADIUS = 37, SPINDLE_RADIUS = 3 };
     const int center = CLASSIC_ART_SIZE / 2;
     for (int y = 0; y < height; ++y) {
         u32 *destination = surface->pixels + (origin_y + y) * surface->width + origin_x;
         const int dy = y - center;
         const int row_distance = dy * dy;
-        const u32 *cover_row = 0;
-        if (art && row_distance <= COVER_RADIUS * COVER_RADIUS) {
-            const int sample_y = (dy + COVER_RADIUS) * (CLASSIC_ART_SIZE - 1) / (2 * COVER_RADIUS);
-            cover_row = art + sample_y * CLASSIC_ART_SIZE;
-        }
         for (int x = 0; x < width; ++x) {
             const int dx = x - center;
             const int radius_squared = dx * dx + row_distance;
             u32 color = 0x0f3035;
             if (radius_squared > DISC_RADIUS * DISC_RADIUS) {
-                color = 0x20484b;
+                color = CLASSIC_ART_BACKDROP;
             } else if (radius_squared > SPINDLE_RADIUS * SPINDLE_RADIUS) {
-                if (cover_row && radius_squared <= COVER_RADIUS * COVER_RADIUS) {
-                    const int sample_x = (dx + COVER_RADIUS) * (CLASSIC_ART_SIZE - 1) / (2 * COVER_RADIUS);
-                    color = cover_row[sample_x];
-                } else if (!art && radius_squared <= 14 * 14) {
+                if (radius_squared <= 14 * 14) {
                     color = 0xd7b46a;
-                } else if (!art && ((radius_squared >= 32 * 32 && radius_squared <= 33 * 33) ||
-                                   (radius_squared >= 26 * 26 && radius_squared <= 27 * 27))) {
+                } else if ((radius_squared >= 32 * 32 && radius_squared <= 33 * 33) ||
+                           (radius_squared >= 26 * 26 && radius_squared <= 27 * 27)) {
                     color = 0x356265;
                 }
             }
@@ -156,26 +157,35 @@ static void classic_art(Surface *surface, const u32 *art, int origin_x, int orig
     }
 }
 
+static void classic_transport_icon(Surface *surface, int x, int y, int size, int status, u32 alpha)
+{
+    if (status == 0) {
+        const int middle = (size - 1) / 2;
+        for (int row = 0; row < size; ++row) {
+            const int distance = row <= middle ? row : size - 1 - row;
+            const int width = 1 + (size - 1) * distance / middle;
+            rect(surface, x, y + row, width, 1, alpha | CLASSIC_PROGRESS_FILL);
+        }
+        return;
+    }
+
+    const u32 color = alpha | CLASSIC_SECONDARY;
+    if (status == 2) {
+        rect(surface, x + 1, y + 1, size - 2, size - 2, color);
+        return;
+    }
+
+    const int bar = size / 3;
+    rect(surface, x + 1, y, bar, size, color);
+    rect(surface, x + size - 1 - bar, y, bar, size, color);
+}
+
 static void classic_transport(Surface *surface, int status)
 {
     const int x = CLASSIC_INFO_X;
     const int y = 68;
-    const char *label = "Paused";
-
-    if (status == 0) {
-        label = "Playing";
-        for (int row = 0; row < 13; ++row) {
-            int half = row <= 6 ? row : 12 - row;
-            rect(surface, x, y + row, 1 + half * 2, 1, CLASSIC_PROGRESS_FILL);
-        }
-    } else if (status == 2) {
-        label = "Stopped";
-        rect(surface, x + 1, y + 1, 11, 11, CLASSIC_SECONDARY);
-    } else {
-        rect(surface, x + 1, y + 1, 4, 11, CLASSIC_SECONDARY);
-        rect(surface, x + 8, y + 1, 4, 11, CLASSIC_SECONDARY);
-    }
-
+    const char *label = status == 0 ? "Playing" : status == 2 ? "Stopped" : "Paused";
+    classic_transport_icon(surface, x, y, CLASSIC_TRANSPORT_SIZE, status, 0);
     classic_text(surface, x + 22, y - 1, CLASSIC_CONTENT_RIGHT, label, CLASSIC_TITLE_COLOR);
 }
 
@@ -295,9 +305,13 @@ static void classic_draw(Surface *surface, const ClassicPlayback *playback, int 
          CLASSIC_ART_SIZE, background);
     rect(surface, 0, art_bottom, CLASSIC_PANEL_RIGHT,
          CLASSIC_PANEL_BOTTOM - art_bottom, background);
-    rect(surface, CLASSIC_ART_X + 2, CLASSIC_ART_Y + 2, CLASSIC_ART_SIZE,
-         CLASSIC_ART_SIZE, CLASSIC_DIVIDER);
-    classic_art(surface, playback->art, art_x, art_y, CLASSIC_ART_DISC);
+    const int art_size = playback->art ? playback->art->size : CLASSIC_ART_SIZE;
+    const int inset = (CLASSIC_ART_SIZE - art_size) / 2;
+    if (!playback->art || art_size < CLASSIC_ART_SIZE)
+        rect(surface, art_x + 2, art_y + 2, CLASSIC_ART_SIZE, CLASSIC_ART_SIZE, CLASSIC_DIVIDER);
+    if (art_size < CLASSIC_ART_SIZE)
+        rect(surface, art_x, art_y, CLASSIC_ART_SIZE, CLASSIC_ART_SIZE, CLASSIC_ART_BACKDROP);
+    classic_art(surface, playback->art, art_x + inset, art_y + inset, art_size);
 
     classic_text(surface, CLASSIC_INFO_X, 42, CLASSIC_CONTENT_RIGHT,
                  playback->track_label, CLASSIC_SECONDARY);

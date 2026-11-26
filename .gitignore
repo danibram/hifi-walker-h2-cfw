@@ -16,6 +16,9 @@
 *.ttf
 *.ttc
 *.otf
+# Redistributable fonts shipped as optional downloads.
+!/fonts/PixelOperator.ttf
+!/fonts/PixelOperatorMono8.ttf
 *.tar.gz
 *.zip
 /analysis28/

@@ -12,7 +12,7 @@ enum {
     ARTWORK_ACCENT = 0xf4b765,
 };
 
-static void artwork_cover(Surface *surface, const u32 *art)
+static void artwork_cover(Surface *surface, const ClassicThumbnail *art)
 {
     if (!art) {
         // Reserve the cover area while HiBy loads its bitmap.
@@ -27,14 +27,14 @@ static void artwork_cover(Surface *surface, const u32 *art)
 
     // Sample one color per 2×2 block to keep the original artwork recognizable.
     for (int y = 0; y < ARTWORK_SIZE; y += 2) {
-        const u32 *row = art + (y * CLASSIC_ART_SIZE / ARTWORK_SIZE) * CLASSIC_ART_SIZE;
+        const u32 *row = art->pixels + (y * art->size / ARTWORK_SIZE) * art->size;
         for (int x = 0; x < ARTWORK_SIZE; x += 2)
             rect(surface, ARTWORK_X + x, ARTWORK_Y + y, 2, 2,
-                 row[x * CLASSIC_ART_SIZE / ARTWORK_SIZE]);
+                 row[x * art->size / ARTWORK_SIZE]);
     }
 }
 
-static void artwork_draw(Surface *surface, const u32 *art)
+static void artwork_draw(Surface *surface, const ClassicThumbnail *art)
 {
     rect(surface, 0, 25, 320, 215, ARTWORK_BACKGROUND);
     rect(surface, ARTWORK_X - 2, ARTWORK_Y - 2, ARTWORK_SIZE + 4,

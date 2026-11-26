@@ -6,9 +6,9 @@ to move the selection. Home and the list examples share the same colors.
 Biblioteca and Ajustes in the editor are mock screens. The firmware uses
 HiBy's real row layout, font, and translations.
 
-Classic places the current cover inside the record and keeps its rim and center
-hole visible. With **Show album art** off or no cover available, Classic shows
-the record illustration.
+Classic displays the current cover in a 100 × 100 square. Smaller covers are
+centered at their decoded size. With **Show album art** off or no cover
+available, Classic shows the record illustration.
 
 In Classic, the volume keys show the level next to the audio format details
 and fill the timeline bar to match. The playback times give way to the status
@@ -51,7 +51,7 @@ independently of the firmware.
 in the editor. From the repository root:
 
 ```sh
-sh custom/build-docker.sh /path/to/classic-ui.json
+./build /path/to/classic-ui.json
 ```
 
 **Exportar para el H2** writes `classic-ui.cfg`. Copy it to the root of the
@@ -80,7 +80,8 @@ The [Home renderer](../custom/source/classic/addon/launcher.h) and
 palette and shade the selected row with lightly banded highlights. The
 Classic progress bar derives its bevel and repeating grooves from the
 configured track and fill colors. The native status bar uses a beveled silver
-background, dark text and symbols, and a green battery meter. HiBy keeps the
+background, dark text, and a green battery meter. Its blue play and gray pause
+icons use the same shapes and colors as Classic Now Playing. HiBy keeps the
 original sprite sizes, charge levels, charging animation, and low-battery
 state. The list hook applies foreground colors when HiBy loads its common
 configuration. Wheel events reuse the decoded bitmaps. The playback views

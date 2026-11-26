@@ -1,12 +1,21 @@
 enum {
     STATUS_BACKGROUND = 1,
+    STATUS_SPEAKER = 2,
+    STATUS_MUTE = 3,
     STATUS_CAPACITY = 9,
     STATUS_BATTERY = 10,
     STATUS_BATTERY_LOW = 11,
+    STATUS_PAUSE = 12,
+    STATUS_PLAY = 13,
     STATUS_BLUETOOTH_IDLE = 21,
+    STATUS_BLUETOOTH_ACTIVE = 22,
     STATUS_HIBYLINK_IDLE = 24,
     STATUS_BITMAP_COUNT = 12,
+    STATUS_MEDALLION_SIZE = 13,
+    STATUS_VOLUME_ICON_SIZE = 16,
 };
+
+static u8 classic_native_volume_alpha[2][STATUS_VOLUME_ICON_SIZE * STATUS_VOLUME_ICON_SIZE];
 
 u32 classic_status_foreground(void)
 {
@@ -48,6 +57,47 @@ static u32 classic_battery_shell(int x, int y, int low)
     return y == 1 ? 0xff122023 : y >= 9 ? 0xff314845 : 0xff243735;
 }
 
+static void classic_status_medallion(u32 *pixels, int width, int height, int resource)
+{
+    static const char *const bluetooth[] = {
+        "   #   ", "   ##  ", "#  # # ", " # #  #", "  ## # ", "   ##  ",
+        "  ## # ", " # #  #", "#  # # ", "   ##  ", "   #   ",
+    };
+    static const char *const speaker[] = {
+        "   ##    ", "  # #  # ", "##  # # #", "#   # # #",
+        "##  # # #", "  # #  # ", "   ##    ",
+    };
+    const int is_speaker = resource == STATUS_SPEAKER || resource == STATUS_MUTE;
+    const int glyph_height = is_speaker ? 7 : 11;
+    const int glyph_top = height / 2 - glyph_height / 2;
+    const int glyph_left = width / 2 - (is_speaker ? 4 : 3);
+    const u32 ink = resource == STATUS_BLUETOOTH_IDLE ? 0xffb8dce9 : 0xfff3f8ef;
+    const u32 rim = is_speaker ? 0xffa3aaa8 : 0xff7db2c6;
+    const u32 highlight = is_speaker ? 0xff727c7a : 0xff478aa2;
+    const u32 face = is_speaker ? 0xff555f5e : 0xff346f85;
+    const u32 shadow = is_speaker ? 0xff394342 : 0xff23576d;
+
+    for (int y = 0; y < height; ++y) {
+        const int dy = y - height / 2;
+        const int gy = y - glyph_top;
+        for (int x = 0; x < width; ++x) {
+            const int dx = x - width / 2;
+            const int distance = dx * dx + dy * dy;
+            const int gx = x - glyph_left;
+            u32 color = 0;
+            if (distance <= 40)
+                color = dy <= -5 ? rim : dy >= 5 ? shadow : dy < 0 ? highlight : face;
+            if (color && gx >= 0 && gy >= 0 && gy < glyph_height) {
+                if (is_speaker && gx < 9 && speaker[gy][gx] == '#')
+                    color = ink;
+                if (!is_speaker && gx < 7 && bluetooth[gy][gx] == '#')
+                    color = ink;
+            }
+            *pixels++ = color;
+        }
+    }
+}
+
 static void classic_style_status_bitmap(int resource, ClassicBitmap *bitmap)
 {
     if (!bitmap || !bitmap->pixels || bitmap->bytes_per_pixel != 4)
@@ -60,6 +110,22 @@ static void classic_style_status_bitmap(int resource, ClassicBitmap *bitmap)
         return;
 
     u32 *pixels = (u32 *)bitmap->pixels;
+    if (resource == STATUS_SPEAKER || resource == STATUS_MUTE ||
+        resource == STATUS_BLUETOOTH_IDLE || resource == STATUS_BLUETOOTH_ACTIVE) {
+        if (width >= STATUS_MEDALLION_SIZE && height >= STATUS_MEDALLION_SIZE) {
+            classic_status_medallion(pixels, width, height, resource);
+            return;
+        }
+    }
+    if ((resource == STATUS_PLAY || resource == STATUS_PAUSE) &&
+        ((width == CLASSIC_TRANSPORT_SIZE && height == CLASSIC_TRANSPORT_SIZE) ||
+         (width == 8 && height == 16))) {
+        Surface surface = { .pixels = pixels, .width = width, .height = height };
+        rect(&surface, 0, 0, width, height, 0);
+        classic_transport_icon(&surface, 0, (height - width) / 2, width, resource == STATUS_PAUSE, 0xff000000);
+        return;
+    }
+
     u32 ink = classic_status_foreground() & 0xffffff;
     if (resource == STATUS_BLUETOOTH_IDLE || resource == STATUS_HIBYLINK_IDLE)
         ink = classic_mix(ink, CLASSIC_BAR_BG, 10);
@@ -88,7 +154,26 @@ static void classic_style_status_bitmap(int resource, ClassicBitmap *bitmap)
 
 ClassicBitmap *classic_load_status_bitmap(int resource)
 {
-    ClassicBitmap *bitmap = ((ClassicBitmap *(*)(int))0x421d00)(resource);
+    ClassicBitmap *bitmap = 0;
+    if (resource == STATUS_PLAY || resource == STATUS_PAUSE) {
+        // LiteGUI uses the bitmap dimensions to lay out the transport view.
+        bitmap = ((ClassicBitmap *(*)(int, int, int))0x461c20)(
+            CLASSIC_TRANSPORT_SIZE, CLASSIC_TRANSPORT_SIZE, 0);
+    } else if (resource == STATUS_BLUETOOTH_IDLE || resource == STATUS_BLUETOOTH_ACTIVE) {
+        bitmap = ((ClassicBitmap *(*)(int, int, int))0x461c20)(
+            STATUS_MEDALLION_SIZE, STATUS_MEDALLION_SIZE, 0);
+    }
+    if (!bitmap)
+        bitmap = ((ClassicBitmap *(*)(int))0x421d00)(resource);
+    // Keep the original masks for the volume controls before styling the topbar.
+    if ((resource == STATUS_SPEAKER || resource == STATUS_MUTE) &&
+        bitmap && bitmap->pixels && bitmap->bytes_per_pixel == 4 &&
+        bitmap->width == STATUS_VOLUME_ICON_SIZE && bitmap->height == STATUS_VOLUME_ICON_SIZE &&
+        bitmap->size_bytes >= STATUS_VOLUME_ICON_SIZE * STATUS_VOLUME_ICON_SIZE * sizeof(u32)) {
+        u8 *alpha = classic_native_volume_alpha[resource - STATUS_SPEAKER];
+        for (int i = 0; i < STATUS_VOLUME_ICON_SIZE * STATUS_VOLUME_ICON_SIZE; ++i)
+            alpha[i] = ((const u32 *)bitmap->pixels)[i] >> 24;
+    }
     classic_style_status_bitmap(resource, bitmap);
     return bitmap;
 }

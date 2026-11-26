@@ -42,7 +42,7 @@ static void launcher_clear_rows(void *group, void **rows)
 }
 
 static unsigned launcher_selected;
-static const u32 *launcher_art;
+static const ClassicThumbnail *launcher_art;
 
 static void classic_launcher_draw(void *view, Surface *surface)
 {
@@ -60,7 +60,7 @@ static void classic_launcher_draw(void *view, Surface *surface)
 
     rect(surface, LAUNCHER_ART_X + 2, LAUNCHER_ART_Y + 3, CLASSIC_ART_SIZE,
          CLASSIC_ART_SIZE, classic_mix(CLASSIC_MENU_LINE, CLASSIC_MENU_TEXT, 12));
-    classic_art(surface, launcher_art, LAUNCHER_ART_X, LAUNCHER_ART_Y, CLASSIC_ART_SQUARE);
+    classic_art(surface, launcher_art, LAUNCHER_ART_X, LAUNCHER_ART_Y, CLASSIC_ART_SIZE);
 
     for (unsigned row = 0; row < LAUNCHER_ROW_COUNT; ++row) {
         const int y = LAUNCHER_LIST_TOP + row * LAUNCHER_ROW_HEIGHT;

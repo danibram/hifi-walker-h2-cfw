@@ -372,7 +372,7 @@
    ((void(*)(void*,int,const u16*,int,int*))0x4aea20)(t,i?4:0,text,selected,r);
   }
   return row;
-@@ -44,18 +86,39 @@
+@@ -44,18 +86,37 @@
   if(a&&event&&cassette_menu_index>=0){
    void*list=field(a,0xfc);int modal=0;void*d=field(a,0x144);if(d&&!(*(u32*)((u8*)d+0x4c)&2))modal=1;
    u32*e=event;
@@ -393,12 +393,10 @@
 +     setting_error=0;
 +    } else setting_error=1;
 +   } else if (reload_menu_index>=0&&selected==reload_menu_index) {
-+    const u32 old_bar_bg = CLASSIC_BAR_BG, old_bar_line = CLASSIC_BAR_LINE;
 +    reload_result=reload_classic_layout()?1:-1;
 +    if (reload_result>0) {
 +     title_ready=0;
-+     if (old_bar_bg != CLASSIC_BAR_BG || old_bar_line != CLASSIC_BAR_LINE)
-+      classic_refresh_status_bar();
++     classic_refresh_status_bar();
 +    }
 +   } else if (ui_font_menu_index >= 0 && selected == ui_font_menu_index) {
 +    if (change_ui_font(a)) title_ready=0;
@@ -501,7 +499,7 @@
  w32(menu+0x104,model);w32(menu+0xfc,listview);w32(model+0x18,MODEL_ADD);w32(listview+0x9c,SELECT);w32(listview+0x64,container)
  for i,off in enumerate([0x144]):w32(menu+off,0x1016000+i*0x100);w32(0x1016000+i*0x100+0x4c,2)
  for p in [wallimage,artimage]:w32(p+12,260);w32(p+16,215)
-@@ -15,10 +16,135 @@
+@@ -15,13 +16,147 @@
  u.mem_write(cover+0x24,struct.pack('<4I',0,25,260,215));u.mem_write(wall+0x24,struct.pack('<4I',0,25,260,215));w32(wall+0x40,wallimage)
  
  def ret(v=0):u.reg_write(UC_MIPS_REG_V0,v&0xffffffff);u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
@@ -629,15 +627,29 @@
 +  ret();return True
 + return False
 +
++native_image_draws = []
++native_art_context = 0
++
  def extra_hook(u,a,size,_):
-  global settings,pending,open_mode,renames,delegates,heap
+- global settings,pending,open_mode,renames,delegates,heap
++ global settings,pending,open_mode,renames,delegates,heap,native_art_context
   if 0x435dcc<=a<0x435e04 or 0x436170<=a<0x4361ac or 0x483660<=a<0x483754 or 0x483500<=a<0x48355c:return
   regs=[u.reg_read(r) for r in [UC_MIPS_REG_A0,UC_MIPS_REG_A1,UC_MIPS_REG_A2,UC_MIPS_REG_A3]]
++ if a == 0x4363ac or a == 0x4363b0:return
++ if a == 0x421120:
++  assert regs[:2] == [20, artimage]
++  native_art_context = regs[1]
++  ret(37);return
 + if font_hook(a, regs):return
   if a==0x424860:assert regs[0]==0x20;ret(album_art);return
-  if a==0x4215a0:assert regs[0]==0x14;ret(artimage);return
+- if a==0x4215a0:assert regs[0]==0x14;ret(artimage);return
++ if a==0x4215a0:assert regs[0]==0x14;ret(native_art_context);return
   if a==orig_sy['lg_draw_image_bitmap_sub']:
-@@ -41,7 +167,7 @@
++  native_image_draws.append(regs[1])
+   dst=struct.unpack('<4i',u.mem_read(regs[2],16));assert regs[1] in [wallimage,artimage]
+   color=0xffffff if regs[1]==artimage else 0x203040
+   for y in range(max(0,dst[1]),min(240,dst[1]+dst[3])):u.mem_write(pixels+4*(y*320+max(0,dst[0])),struct.pack('<I',color)*max(0,min(320,dst[0]+dst[2])-max(0,dst[0])))
+@@ -41,7 +176,7 @@
    ret(-1 if io_fail=='rename' else 0);return
   if a==0x4b2120:w32(model+0xc,native_counts);ret();return
   if a==MODEL_ADD:
@@ -646,7 +658,7 @@
   if a==SELECT:ret(selected_index);return
   if a==0x47d100:ret(menu);return
   if a==0x4b1440:delegates+=1;ret(37);return
-@@ -50,6 +176,14 @@
+@@ -50,6 +185,14 @@
   if a==0x45ed20:
    assert regs[0]==5 and cstr(regs[1]) in ['lg_viewgroup','lg_textview'];p=heap;heap+=0x200;children[p]=[];ret(p);return
   if a==0x47da20:children[regs[0]].append(regs[1]);ret();return
@@ -661,7 +673,7 @@
   if a==0x47d7a0:
    seq=children.get(regs[0],[]);ret(seq[regs[1]] if regs[1]<len(seq) else 0);return
   if a==0x4aea20:texts[regs[0]]=wide(regs[2]);ret();return
-@@ -62,45 +196,220 @@
+@@ -62,45 +205,281 @@
   u.emu_start(addr,stop,count=10000000);assert u.reg_read(UC_MIPS_REG_PC)==stop
   return u.reg_read(UC_MIPS_REG_V0)
  def key(code=16,kind=2):u.mem_write(evt,struct.pack('<3I',0,kind,code));return invoke('cassette_settings_key',root,evt)
@@ -684,11 +696,13 @@
  assert invoke('cassette_settings_row',listview,2,0,0)==0xabcdef
 -call(0x900000,14,state);assert r32(sy['active'])==state
 -assert key()==1 and r32(sy['cassette_enabled'])==0 and renames==1 and texts[children[row][1]]=='Off'
++def patched_player_code(site, size):
++ with Path('analysis28/buildroot/usr/bin/hiby_player').open('rb') as player:
++  player.seek(site - 0x400000)
++  return player.read(size)
++
 +# Exercise the compiled target of the native first-paint call before any tick.
-+site = 0x437370
-+with Path('analysis28/buildroot/usr/bin/hiby_player').open('rb') as player:
-+ player.seek(site - 0x400000)
-+ instruction, = struct.unpack('<I', player.read(4))
++instruction, = struct.unpack('<I', patched_player_code(0x437370, 4))
 +assert instruction >> 26 == 3
 +entry = (instruction & 0x03ffffff) << 2
 +assert entry == sy['cassette_playing_init']
@@ -745,6 +759,7 @@
 +u.mem_write(artimage,struct.pack('<5I',art_pixels,8*6*4,4,8,6))
 +u.mem_write(art_pixels,struct.pack('<48I',*[0xff332200+i for i in range(48)]))
  for album_art in [0,1]:
++ native_art_context = artimage
   for reg,val in [(UC_MIPS_REG_S0,state),(UC_MIPS_REG_GP,0x7855c0),(UC_MIPS_REG_SP,0x10ff000)]:u.reg_write(reg,val)
   w32(0x10ff010,0x7855c0)
   u.emu_start(0x435dcc,0x435e04,count=100000);assert u.reg_read(UC_MIPS_REG_PC) in [0x435e00,0x435e04]
@@ -761,6 +776,7 @@
 -assert r32(pixels)==0x10141a
 -reset_load();invoke('cassette_settings_model',menu);assert r32(sy['cassette_enabled'])==0
 -assert key(0x800)==1 and r32(sy['cassette_enabled'])==1
++native_art_context = 0
 +reset_load();invoke('cassette_settings_model',menu);assert r32(sy['playback_view'])==0
 +assert key(0x800)==1 and r32(sy['playback_view'])==1
  call(0x900000,14,state);assert r32(sy['phase'])!=phase_before
@@ -787,17 +803,74 @@
 +u.mem_write(art_pixels,struct.pack('<48I',*[0xff332200+i for i in range(48)]))
 +w32(cover+0x74,artimage)
 +call(sy['cassette_draw'],cover,surface)
-+assert r32(pixels+4*(42*320+14))==0x20484b  # outside the disc
-+assert r32(pixels+4*(92*320+64))==0x0f3035  # spindle hole
-+assert r32(pixels+4*(92*320+28))==0x332211  # left edge of the cover
-+assert r32(pixels+4*(92*320+100))==0x332216  # right edge of the cover
-+assert r32(pixels+4*(92*320+101))==0x0f3035  # dark rim
-+assert r32(pixels+4*(92*320+102))==0x20484b
-+assert r32(pixels+4*(141*320+113))==0x20484b
-+# Missing artwork uses the disc in Now Playing and leaves the last good cover for Home.
++# The six-pixel square crop is centered and displayed at its decoded size.
++assert r32(pixels+4*(42*320+14))==0x20484b
++assert r32(pixels+4*(89*320+61))==0x332201
++assert r32(pixels+4*(92*320+64))==0x33221c
++assert r32(pixels+4*(94*320+66))==0x33222e
++assert r32(pixels+4*(94*320+67))==0x20484b
++assert r32(pixels+4*(95*320+66))==0x20484b
++# Match the real image widget when its alternate image is selected.
 +w32(cover+0x74,wallimage)
++w32(cover+0x78,artimage)
++w32(cover+0x7c,1)
++native_image_draws.clear()
++call(0x483660,cover,surface)
++assert native_image_draws and native_image_draws[-1]==artimage
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(91*320+61))==0x332211
++# The fixture loads the original player. Install this call from the built ELF.
++site = 0x4363ac
++publication_code = patched_player_code(site, 8)
++instruction, delay_slot = struct.unpack('<II', publication_code)
++assert instruction == (0x0c000000 | sy['classic_publish_art'] >> 2)
++assert delay_slot == 0x24040014  # a0 = native artwork slot 20
++u.mem_write(site, publication_code)
++# Reuse the stock allocation and exercise the patched native publication call.
++w32(art_pixels+17*4,0xff768124)
++u.reg_write(UC_MIPS_REG_A1,artimage)
++u.reg_write(UC_MIPS_REG_SP,0x10ff000)
++u.emu_start(site,site+8,count=10000)
++assert u.reg_read(UC_MIPS_REG_PC)==site+8 and u.reg_read(UC_MIPS_REG_V0)==37
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(91*320+61))==0x768124
++w32(cover+0x7c,0)
++# The published cover is ready before the native image widget updates.
++w32(cover+0x74,wallimage)
++w32(state+0x80,1)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(91*320+61))==0x768124
++w32(sy['playback_view'],0)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(33*320+100))==0x332201
++w32(sy['playback_view'],2)
++# HiBy's context on the H2 publishes packed 32-bit pixels with the format field unset.
++native_pixels = 0x1060000
++native_size = 320 * 240 * 4
++u.mem_write(artimage, struct.pack('<5I', native_pixels, native_size, 0, 320, 240))
++u.mem_write(native_pixels, struct.pack('<I', 0xff332201) * (320 * 240))
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(42*320+14)) == 0x332201
++assert r32(pixels+4*(92*320+64)) == 0x332201
++assert r32(pixels+4*(141*320+113)) == 0x332201
++assert r32(pixels+4*(141*320+114)) == 0xf3efe4
++w32(sy['playback_view'],0)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(33*320+100)) == 0x332201
++w32(artimage+4,native_size-4)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(33*320+100)) == 0x253647
++w32(artimage+4,native_size)
++w32(sy['playback_view'],2)
++# Stock's playback guard blocks artwork from a different or unavailable track.
++w32(state+0x520,1)
 +call(sy['cassette_draw'],cover,surface)
 +assert r32(pixels+4*(92*320+72))==0xd7b46a
++w32(state+0x520,0)
++w32(state+0x80,0)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(92*320+72))==0xd7b46a
++native_art_context = 0
  invoke('cassette_plane_destroy',state);assert destroyed==[state] and r32(sy['active'])==0
 -print('PASS: menu append after filtered stock rows; default On; validated persistent On/Off reload; both activation keys; scrolling row refresh; modal/other-key delegation; save failures preserve preference; Off removes cassette but keeps custom title/quality/progress/count/time and hides original overlays/lyrics; real stock Show album art selection and image callback restored; 12.5% artwork visibility with solid text and dark sidebar/topbar; framebuffer bounds; lifecycle invalidation.')
 +home = 0x1030000
@@ -944,12 +1017,14 @@
  patch_word(0x4b2878,jal('cassette_settings_model'),0x0411fe29)
  callback(0x4b2540,0x4b2544,3,'cassette_settings_row',0x8f839308,0x2463f060)
  callback(0x4b27b0,0x4b27bc,5,'cassette_settings_key',0x8f859308,0x24a51440)
-@@ -34,6 +34,38 @@
+@@ -34,6 +34,40 @@
  patch_word(0x77da88,symbols['cassette_plane_destroy'],0x4364c0)
  patch_word(0x4326ec,jal('cassette_next_end'),0x0411fad4)
  
 +# Apply Classic at the initial music_playing_check call in plane creation.
 +patch_word(0x437370,jal('cassette_playing_init'),0x0411f93b)
++# Refresh Classic's thumbnail when HiBy publishes decoded artwork.
++patch_word(0x4363ac,jal('classic_publish_art'),0x0411ab5c)
 +# Keep the native volume dialog's listeners and give Classic its own drawing.
 +patch_word(0x4bfae4,jal('classic_volume_open'),0x0411d77e)
 +for a,old in [(0x4b4e40,0x0411ff8f),(0x4b5010,0x0411ff1b)]:

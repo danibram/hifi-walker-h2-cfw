@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+Usage: ./build [classic-ui.json]
+
+Build H2 Classic with Docker and write the verified package to firmware/custom/.
+See README.md for the pinned firmware and source inputs.
+EOF
+        exit 0
+        ;;
+esac
+
+repo_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec sh "$repo_dir/custom/build-docker.sh" "$@"

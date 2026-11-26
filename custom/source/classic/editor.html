@@ -176,6 +176,16 @@ function statusForeground(background) {
   return 3 * red + 6 * green + blue >= 1350 ? "#202327" : "#f3efe4";
 }
 
+function drawPlayIcon(rect, x, y, color) {
+  const size = 13;
+  const middle = Math.floor((size - 1) / 2);
+  for (let row = 0; row < size; ++row) {
+    const distance = Math.min(row, size - 1 - row);
+    const width = 1 + Math.floor((size - 1) * distance / middle);
+    rect(x, y + row, width, 1, color);
+  }
+}
+
 function drawBattery(rect, x, y, fill, width) {
   rect(x + 1, y, 21, 13, "#243735");
   rect(x + 1, y, 21, 1, "#c4d5ca");
@@ -224,7 +234,7 @@ function draw({art, title, progress, times, colors, interface: theme}) {
   const rect = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
   const text = (value, x, y, color) => { ctx.fillStyle = color; ctx.fillText(value, x, y); };
   function cover(x, y) {
-    rect(x, y, 100, 100, "#20484b");
+    rect(x, y, 100, 100, example.value === "cover" ? "#a74836" : "#20484b");
     for (const [radius, color] of (example.value === "cover" ?
         [[46,"#db9758"],[34,"#a74836"],[21,"#f1ca83"]] :
         [[37,"#0f3035"],[33,"#356265"],[31,"#0f3035"],[27,"#356265"],
@@ -252,6 +262,7 @@ function draw({art, title, progress, times, colors, interface: theme}) {
   text(titles[view.value], 160, 6, barInk);
   ctx.textAlign = "left";
   text("♪ 44", 9, 6, barInk);
+  drawPlayIcon(rect, 268, 6, colors.progress_fill);
   drawBattery(rect, 286, 6, theme.battery_fill, 12);
   if (!playing) {
     const width = home ? 208 : 320;
@@ -297,11 +308,12 @@ function draw({art, title, progress, times, colors, interface: theme}) {
     return;
   }
   rect(0, 25, 320, 215, colors.background);
-  rect(art.x + 2, art.y + 2, 100, 100, colors.divider);
+  if (example.value !== "cover") rect(art.x + 2, art.y + 2, 100, 100, colors.divider);
   cover(art.x, art.y);
   ctx.font = "14px monospace";
   text("3/12", 130, 42, colors.secondary);
-  text("▶ Playing", 130, 67, colors.title_color);
+  drawPlayIcon(rect, 130, 68, colors.progress_fill);
+  text("Playing", 152, 67, colors.title_color);
   rect(130, 89, 176, 1, colors.divider);
   text("FLAC  44.1kHz", 14, 169, colors.secondary);
   ctx.save();
