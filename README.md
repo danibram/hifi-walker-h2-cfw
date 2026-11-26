@@ -66,5 +66,6 @@ build later.
 **Valkavalhalla** created H2 Cassette and supplied the inherited R11 patches
 in the R12 source archive. HiBy and HiFi Walker provide the stock firmware.
 See [publication scope](docs/publishing.md) for the planned source release and
-the permissions to confirm.
+the permissions to confirm. Published source archives can be checked against
+their exact tag and commit. [Verify a GitHub release](docs/publishing.md#verify-a-github-release)
 [Valkavalhalla's original release](https://www.reddit.com/r/DigitalAudioPlayer/comments/1we7ioe/hifi_walker_h2_custom_firmware_screenoff_controls/)
