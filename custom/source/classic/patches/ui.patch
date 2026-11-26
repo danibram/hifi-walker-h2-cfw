@@ -54,7 +54,7 @@
     rate = mp3_quality.rate;
     flags |= 0x200;
    }
-@@ -63,26 +65,46 @@
+@@ -63,26 +65,47 @@
    at = append(quality, at, "-bit");
   }
   if((flags&0x200)&&rate>0&&rate<=20000000){at=append(quality,at," ");at=append_num(quality,at,rate/1000);if(rate%1000){at=append(quality,at,".");int frac=rate%1000;quality[at++]=(char)('0'+frac/100);if(frac%100){quality[at++]=(char)('0'+frac/10%10);if(frac%10)quality[at++]=(char)('0'+frac%10);}quality[at]=0;}append(quality,at,"kHz");}
@@ -109,11 +109,12 @@
 +#include "classic_art.h"
 +#include "status_bar.h"
 +#include "toggle.h"
++#include "volume.h"
 +#include "artwork_view.h"
  static void disk(Surface*s,int cx,int cy,int r,u32 c){for(int y=-r;y<=r;y++)for(int x=-r;x<=r;x++)if(x*x+y*y<=r*r)pixel(s,cx+x,cy+y,c);}
  static const signed char dx[24]={20,19,17,14,10,5,0,-5,-10,-14,-17,-19,-20,-19,-17,-14,-10,-5,0,5,10,14,17,19};
  static const signed char dy[24]={0,5,10,14,17,19,20,19,17,14,10,5,0,-5,-10,-14,-17,-19,-20,-19,-17,-14,-10,-5};
-@@ -91,21 +113,44 @@
+@@ -91,21 +114,44 @@
   for(int i=0;i<6;i++){int a=(p+i*4)%24;disk(s,x+dx[a]*3/4,y+dy[a]*3/4,4,0x1a2028);}
   disk(s,x,y,8,0xedb72b);disk(s,x,y,4,0xebedf1);disk(s,x,y,2,0x292f39);
  }
@@ -170,7 +171,7 @@
   rect(s,0,25,320,215,0x10141a);
   // Mechanical cassette face, kept above the text area.
   rect(s,9,31,242,91,0x59616c);rect(s,10,32,240,89,0x2b323c);
-@@ -113,35 +158,24 @@
+@@ -113,35 +159,24 @@
   rect(s,99,61,62,25,0x4c3c2b);rect(s,101,65,58,17,0x191613);
   reel(s,69,77,phase);reel(s,191,77,phase);
   for(int i=0;i<4;i++){int x=(i&1)?244:16,y=(i&2)?114:40;disk(s,x,y,2,0xc0c6cd);pixel(s,x,y,0x1a1d21);}
@@ -214,7 +215,7 @@
   ((GetParam)0x430080)(5,&elapsed,&total);
   /* Native seek adjustment keeps the pending absolute position at +0x6c.
    * Timer 13 exists while keys are being held and for the 800 ms commit delay.
-@@ -149,17 +183,33 @@
+@@ -149,17 +184,33 @@
   if(((int(*)(int))0x496a80)(13))elapsed=*(int*)((u8*)state+0x6c);
   if(elapsed<0)elapsed=0;
   if(total>0&&elapsed>total)elapsed=total;
@@ -253,7 +254,7 @@
    /* The native marquee moves 3 pixels every 200 ms. Change only this title's
     * active step to 4; retain zero during endpoint pauses and preserve direction.
     * Native scrolling still decides whether text overflows and clamps its ends. */
-@@ -167,3 +217,17 @@
+@@ -167,3 +218,17 @@
   }
   ((Void1)0x47d0c0)(field(state,0));return result;
  }
@@ -943,12 +944,17 @@
  patch_word(0x4b2878,jal('cassette_settings_model'),0x0411fe29)
  callback(0x4b2540,0x4b2544,3,'cassette_settings_row',0x8f839308,0x2463f060)
  callback(0x4b27b0,0x4b27bc,5,'cassette_settings_key',0x8f859308,0x24a51440)
-@@ -34,6 +34,33 @@
+@@ -34,6 +34,38 @@
  patch_word(0x77da88,symbols['cassette_plane_destroy'],0x4364c0)
  patch_word(0x4326ec,jal('cassette_next_end'),0x0411fad4)
  
 +# Apply Classic at the initial music_playing_check call in plane creation.
 +patch_word(0x437370,jal('cassette_playing_init'),0x0411f93b)
++# Keep the native volume dialog's listeners and give Classic its own drawing.
++patch_word(0x4bfae4,jal('classic_volume_open'),0x0411d77e)
++for a,old in [(0x4b4e40,0x0411ff8f),(0x4b5010,0x0411ff1b)]:
++ patch_word(a,jal('classic_volume_refresh'),old)
++
 +# Extend the stock launcher instance with four owned LiteGUI text views.
 +patch_word(0x7578e4,0x574,0x564)
 +patch_word(0x4458b4,jal('classic_launcher_setup'),0x0320f809)

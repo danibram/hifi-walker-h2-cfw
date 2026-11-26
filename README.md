@@ -12,10 +12,11 @@ display fixes. HiBy handles playback and Bluetooth.
 | Cassette R12 | Valkavalhalla's upstream release. R12 changes the displayed version and retains the R11 features. |
 | `v0.1.0` | H2 Classic fixes for MP3 information and Recently Played, with the inherited Cassette interface. |
 | `v0.2.0-dev.1` | Experimental UI with a cover on Home, four Now Playing views, and font switching on the device. |
+| `0.2.0-dev.2` | Development build with the volume overlay in Classic Now Playing. |
 
 See the [changelog](CHANGELOG.md) for details. The Git tags identify source
 snapshots. Each new build displays its Classic version in the firmware
-information screen, for example `V2.3 C0.2.0-dev.1`.
+information screen, for example `V2.3 C0.2.0-dev.2`.
 
 ## Supported base and build inputs
 

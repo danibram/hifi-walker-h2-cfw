@@ -7,6 +7,7 @@ enum {
     CLASSIC_ART_SIZE = 100,
     CLASSIC_INFO_X = 130,
     CLASSIC_TITLE_HEIGHT = 24,
+    CLASSIC_QUALITY_Y = 169,
 };
 
 typedef struct {
@@ -300,7 +301,8 @@ static void classic_draw(Surface *surface, const ClassicPlayback *playback)
                  playback->track_label, CLASSIC_SECONDARY);
     classic_transport(surface, playback->transport_status);
     rect(surface, CLASSIC_INFO_X, 89, CLASSIC_CONTENT_RIGHT - CLASSIC_INFO_X, 1, CLASSIC_DIVIDER);
-    classic_text(surface, CLASSIC_MARGIN, 169, CLASSIC_CONTENT_RIGHT, playback->quality, CLASSIC_SECONDARY);
+    classic_text(surface, CLASSIC_MARGIN, CLASSIC_QUALITY_Y, CLASSIC_CONTENT_RIGHT,
+                 playback->quality, CLASSIC_SECONDARY);
 
     const int fill = classic_progress_width(playback->elapsed_ms, playback->duration_ms, CLASSIC_PROGRESS_WIDTH);
     classic_progress(surface, fill);

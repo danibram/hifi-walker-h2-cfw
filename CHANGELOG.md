@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-dev.2 — Classic volume
+
+- Volume keys open a white panel in Classic Now Playing. It keeps the audio
+  format details, shows the live volume beside them, and uses the playback
+  bar and speaker icons in place of the progress and time readouts. The
+  native volume dialog still handles input and dismissal.
+
 ## 0.2.0-dev.1 — Classic UI
 
 - Split Home with the native translated destinations and a pane for the last
