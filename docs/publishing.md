@@ -4,7 +4,7 @@
 
 The first public release is a **source release** from the `H2-Firmware-Lab`
 directory. Include the reviewed Classic source and patch series, builder,
-source hashes, tests, documentation, and source tags. Point builders
+source hashes, editor, tests, documentation, and source tags. Point builders
 to HiFi Walker for the exact stock image and to Valkavalhalla for the inherited
 R11 source in the R12 archive. [Build inputs and credits](../README.md)
 

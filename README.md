@@ -1,9 +1,21 @@
-# H2 Classic 0.1.0
+# H2 Classic
 
-Experimental firmware patches for the **HiFi Walker H2 USB-C** on the
-supported HiBy V2.3 image. This snapshot keeps Valkavalhalla’s Cassette
-interface and adds MP3 bitrate and VBR details and cached Recently Played
-metadata. It displays `V2.3 C0.1.0` on the device.
+Experimental firmware patches for the **HiFi Walker H2 USB-C** with the
+supported HiBy V2.3 image. H2 Classic builds on Valkavalhalla's Cassette mod
+and adds an alternative Home, configurable Now Playing views, and playback
+display fixes. HiBy handles playback and Bluetooth.
+
+## Versions
+
+| Reference | What it contains |
+| --- | --- |
+| Cassette R12 | Valkavalhalla's upstream release. R12 changes the displayed version and retains the R11 features. |
+| `v0.1.0` | H2 Classic fixes for MP3 information and Recently Played, with the inherited Cassette interface. |
+| `v0.2.0-dev.1` | Experimental UI with a cover on Home, four Now Playing views, and font switching on the device. |
+
+See the [changelog](CHANGELOG.md) for details. The Git tags identify source
+snapshots. Each new build displays its Classic version in the firmware
+information screen, for example `V2.3 C0.2.0-dev.1`.
 
 ## Supported base and build inputs
 
@@ -33,5 +45,26 @@ stored elsewhere. Each build creates a versioned directory under
 `BUILD-INFO.txt`. Keep that directory if you want to reinstall the exact
 build later.
 
-[Changelog](CHANGELOG.md) · [Installation and rollback](CONTRIBUTING.md) ·
-[Publication scope](docs/publishing.md)
+## Using Classic
+
+- **Home** puts the native destinations on the left and the last cover
+  available in memory on the right. The record illustration is the fallback.
+- **Now Playing view** cycles through Classic, Artwork, Cassette, and Stock.
+  Classic puts the current cover inside the record and shows elapsed and
+  remaining time below the progress bar.
+- **UI font** cycles through Classic, HiBy, and fonts in `fonts/` on the
+  microSD. The choice applies immediately. Classic uses your local
+  `fonts/Helvetica.ttc` when available.
+- **Reload Classic UI** applies supported colors and positions from
+  `classic-ui.cfg` on the microSD.
+
+[Install and roll back a test build](CONTRIBUTING.md#install-a-test-build) ·
+[Customize the interface](docs/ui.md)
+
+## Credits and source release
+
+**Valkavalhalla** created H2 Cassette and supplied the inherited R11 patches
+in the R12 source archive. HiBy and HiFi Walker provide the stock firmware.
+See [publication scope](docs/publishing.md) for the planned source release and
+the permissions to confirm.
+[Valkavalhalla's original release](https://www.reddit.com/r/DigitalAudioPlayer/comments/1we7ioe/hifi_walker_h2_custom_firmware_screenoff_controls/)

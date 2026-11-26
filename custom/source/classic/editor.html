@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classic · Editor del H2</title>
+<style>
+:root { color-scheme: dark; font: 16px "Avenir Next", sans-serif; background: #192222; color: #f3efe4; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1100px; padding: clamp(18px, 5vw, 60px); }
+header { border-bottom: 1px solid #566762; margin-bottom: 30px; }
+h1 { font: 400 clamp(2.5rem, 7vw, 5rem)/1 Georgia, serif; margin: 0 0 .5rem; }
+p { color: #c1ccc5; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(20px, 5vw, 55px); }
+h2, legend { font: 600 .85rem/1.2 Menlo, monospace; letter-spacing: .06em; }
+figure { margin: 0; }
+canvas { display: block; width: 100%; max-width: 640px; background: #10141a; image-rendering: pixelated; border: 5px solid #101616; border-radius: 8px; }
+fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 0 0 14px; border: 1px solid #566762; padding: 10px; }
+label { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .85rem; }
+select, button, input { color: inherit; background: #293635; border: 1px solid #72857c; border-radius: 4px; padding: .45rem; font: inherit; }
+input[type=number] { width: 4.25rem; }
+input[type=color] { width: 2.3rem; height: 1.9rem; padding: 2px; }
+button { cursor: pointer; }
+button[type=submit] { background: #f0ca78; color: #182222; font-weight: 700; }
+:focus-visible { outline: 2px solid #f0ca78; outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#status { min-height: 1.5em; }
+#status[data-error] { color: #ffb5a9; }
+@media (max-width: 780px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 400px) { fieldset { grid-template-columns: 1fr; } }
+</style>
+<header><h1>Classic</h1><p>Editor de la interfaz del HiFi Walker H2</p></header>
+<main>
+  <figure>
+    <h2>Previsualización · 320 × 240</h2>
+    <canvas id="screen" width="320" height="240" role="img" tabindex="0" aria-label="Vista simulada del menú principal" aria-describedby="navigation"></canvas>
+    <p id="navigation">Usa ↑ y ↓ sobre la pantalla para mover la selección.</p>
+    <p><label>Pantalla <select id="view">
+      <option value="playback">Ahora suena</option>
+      <option value="home">Menú principal</option>
+      <option value="library">Biblioteca · boceto</option>
+      <option value="settings">Ajustes · boceto</option>
+    </select></label></p>
+    <p id="example-row"><label>Ejemplo <select id="example">
+      <option value="record">Sin carátula</option>
+      <option value="cover">Con carátula</option>
+      <option value="long">Título largo</option>
+    </select></label></p>
+  </figure>
+  <form id="editor">
+    <div id="fields"></div>
+    <div class="actions">
+      <button type="submit">Probar</button>
+      <button type="button" id="save">Guardar JSON</button>
+      <button type="button" id="device">Exportar para el H2</button>
+      <button type="button" id="load">Abrir JSON</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+    <p id="status" role="status"></p>
+  </form>
+</main>
+<script>
+const schema = {"fields": {"art": [["x", 14, 0, 218], ["y", 42, 25, 138]], "title": [["x", 130, 0, 304], ["y", 98, 25, 216], ["width", 176, 16, 320]], "progress": [["x", 14, 0, 319], ["y", 194, 25, 239], ["width", 292, 1, 320], ["height", 12, 1, 24]], "times": [["y", 212, 25, 224]]}, "colors": {"background": "#f3efe4", "title_color": "#183d43", "secondary": "#465e59", "divider": "#d3dbcf", "progress_track": "#c6d0c5", "progress_fill": "#238fd0"}, "interface": {"menu_bg": "#f3efe4", "menu_line": "#d3dbcf", "menu_text": "#183d43", "menu_selected": "#225880", "menu_selected_text": "#fffaf2", "menu_marker": "#badfeb", "bar_bg": "#e4e8eb", "bar_line": "#a2aab0", "battery_fill": "#75b649"}, "legacyInterface": {"menu_bg": "#f3efe4", "menu_line": "#d3dbcf", "menu_text": "#183d43", "menu_selected": "#235c59", "menu_selected_text": "#fff4d9", "menu_marker": "#efc478", "bar_bg": "#152326", "bar_line": "#67847b"}};
+const sections = {art:"Carátula", title:"Título", progress:"Progreso", times:"Tiempos", colors:"Colores de Ahora suena", interface:"Menús y barra superior"};
+const labels = {x:"X", y:"Y", width:"Ancho", height:"Alto", background:"Fondo", title_color:"Título",
+  secondary:"Texto secundario", divider:"Divisor", progress_track:"Carril", progress_fill:"Relleno",
+  menu_bg:"Fondo", menu_line:"Separador", menu_text:"Texto", menu_selected:"Selección",
+  menu_selected_text:"Texto seleccionado", menu_marker:"Marcador",
+  bar_bg:"Barra · fondo", bar_line:"Barra · borde", battery_fill:"Carga de la batería"};
+const inputs = {};
+const editor = document.querySelector("#editor");
+const status = document.querySelector("#status");
+const view = document.querySelector("#view");
+const example = document.querySelector("#example");
+const file = document.querySelector("#file");
+const screen = document.querySelector("#screen");
+const ctx = screen.getContext("2d");
+const menus = {
+  home: ["Clasificación musical", "Navegador de música", "Configuración musical", "Configuración del sistema"],
+  library: ["Artistas", "Álbumes", "Pistas", "Carpetas", "Favoritos"],
+  settings: ["Reproducción", "Pantalla", "Bluetooth", "Tema", "Información"]
+};
+let selection = 0;
+
+for (const [section, title] of Object.entries(sections)) {
+  const group = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = title;
+  group.append(legend);
+  const fields = schema.fields[section] || Object.entries(schema[section]);
+  inputs[section] = {};
+  for (const [key, value, min, max] of fields) {
+    const label = document.createElement("label");
+    label.textContent = labels[key];
+    const input = document.createElement("input");
+    input.type = schema.fields[section] ? "number" : "color";
+    if (schema.fields[section]) {
+      input.min = min;
+      input.max = max;
+      input.required = true;
+    }
+    input.value = value;
+    label.append(input);
+    group.append(label);
+    inputs[section][key] = input;
+  }
+  document.querySelector("#fields").append(group);
+}
+
+function message(text, error = false) {
+  status.textContent = text;
+  status.toggleAttribute("data-error", error);
+}
+
+function validate(layout) {
+  if (!layout || typeof layout !== "object" || Array.isArray(layout) ||
+      Object.keys(layout).some(key => !Object.hasOwn(inputs, key))) throw Error("Secciones incorrectas.");
+  for (const [section, fields] of Object.entries(schema.fields)) {
+    const values = layout[section];
+    if (!values || Object.keys(values).length !== fields.length) throw Error("Revisa la sección " + sections[section] + ".");
+    for (const [key, , min, max] of fields) {
+      if (!Number.isInteger(values[key]) || values[key] < min || values[key] > max) {
+        throw Error(sections[section] + " · " + labels[key] + " debe estar entre " + min + " y " + max + ".");
+      }
+    }
+  }
+  for (const section of ["title", "progress"]) {
+    if (layout[section].x + layout[section].width > 320) throw Error(sections[section] + " sobrepasa el borde derecho.");
+  }
+  if (layout.progress.y + layout.progress.height > 240) throw Error("El progreso sobrepasa el borde inferior.");
+  const normalized = {interface: schema.legacyInterface, ...layout};
+  if (normalized.interface && typeof normalized.interface === "object" &&
+      !Object.hasOwn(normalized.interface, "battery_fill")) {
+    normalized.interface = {battery_fill: schema.interface.battery_fill, ...normalized.interface};
+  }
+  for (const section of ["colors", "interface"]) {
+    const keys = Object.keys(schema[section]);
+    const colors = normalized[section];
+    if (!colors || Object.keys(colors).length !== keys.length ||
+        keys.some(key => typeof colors[key] !== "string" || !/^#[0-9a-f]{6}$/i.test(colors[key]))) {
+      throw Error("Revisa " + sections[section] + ". Los colores deben usar #RRGGBB.");
+    }
+  }
+  return normalized;
+}
+
+function read() {
+  return validate(Object.fromEntries(Object.entries(inputs).map(([section, fields]) =>
+    [section, Object.fromEntries(Object.entries(fields).map(([key, input]) =>
+      [key, input.type === "number" ? input.valueAsNumber : input.value]))])));
+}
+
+function mix(color, accent, weight) {
+  const components = [1, 3, 5].map(offset => {
+    const foreground = parseInt(color.slice(offset, offset + 2), 16);
+    const background = parseInt(accent.slice(offset, offset + 2), 16);
+    return Math.floor(((32 - weight) * foreground + weight * background) / 32).toString(16).padStart(2, "0");
+  });
+  return "#" + components.join("");
+}
+
+function selectionColor(color, row, height) {
+  if (row === height - 1) return mix(color, "#000000", 5);
+  const sheen = Math.floor((height - 2 - row) * 6 / (height - 2));
+  return mix(color, "#ffffff", sheen + row % 2);
+}
+
+function statusColor(theme, row) {
+  if (row === 24) return theme.bar_line;
+  if (row === 0) return mix(theme.bar_bg, "#ffffff", 24);
+  if (row < 11) return mix(theme.bar_bg, "#ffffff", 18 - Math.floor(row * 17 / 11));
+  return mix(theme.bar_bg, "#000000", Math.floor((row - 11) * 5 / 12));
+}
+
+function statusForeground(background) {
+  const [red, green, blue] = [1, 3, 5].map(offset => parseInt(background.slice(offset, offset + 2), 16));
+  return 3 * red + 6 * green + blue >= 1350 ? "#202327" : "#f3efe4";
+}
+
+function drawBattery(rect, x, y, fill, width) {
+  rect(x + 1, y, 21, 13, "#243735");
+  rect(x + 1, y, 21, 1, "#c4d5ca");
+  rect(x + 1, y + 12, 21, 1, "#526d65");
+  rect(x + 2, y + 1, 19, 1, "#122023");
+  rect(x + 2, y + 9, 19, 3, "#314845");
+  for (const side of [1, 21]) {
+    rect(x + side, y + 1, 1, 5, "#96aca0");
+    rect(x + side, y + 6, 1, 6, "#637e73");
+  }
+  ["#a5b8ad", "#718a80", "#435c58"].forEach((color, row) => rect(x + 22, y + 5 + row, 2, 1, color));
+  for (let row = 2; row <= 10; ++row) {
+    const color = row < 6 ? mix(fill, "#ffffff", row === 2 ? 13 : 4)
+                          : mix(fill, "#000000", row === 10 ? 13 : 4);
+    for (let offset = 0; offset < width; offset += 3) {
+      rect(x + 3 + offset, y + row, Math.min(2, width - offset), 1, color);
+    }
+  }
+}
+
+function drawProgress(rect, {x, y, width, height}, fill, track, blue) {
+  rect(x, y, width, height, track);
+  if (height < 4) {
+    rect(x, y, fill, height, blue);
+    return;
+  }
+  rect(x, y, width, 1, mix(track, "#000000", 9));
+  rect(x, y + 1, width, 1, mix(track, "#ffffff", 12));
+  rect(x, y + height - 1, width, 1, mix(track, "#000000", 7));
+  rect(x, y, fill, 1, mix(blue, "#000000", 12));
+  rect(x, y + 1, fill, 1, mix(blue, "#ffffff", 12));
+  rect(x, y + height - 1, fill, 1, mix(blue, "#000000", 10));
+  for (let row = 2; row < height - 1; ++row) {
+    const shade = row < Math.floor(height / 2) ? blue : mix(blue, "#ffffff", 5);
+    const groove = mix(shade, "#000000", 6);
+    const edge = mix(shade, "#ffffff", 4);
+    rect(x, y + row, fill, 1, shade);
+    for (let offset = 7; offset < fill; offset += 8) {
+      rect(x + offset, y + row, 1, 1, groove);
+      if (offset + 1 < fill) rect(x + offset + 1, y + row, 1, 1, edge);
+    }
+  }
+}
+
+function draw({art, title, progress, times, colors, interface: theme}) {
+  const rect = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  const text = (value, x, y, color) => { ctx.fillStyle = color; ctx.fillText(value, x, y); };
+  function cover(x, y) {
+    rect(x, y, 100, 100, "#20484b");
+    for (const [radius, color] of (example.value === "cover" ?
+        [[46,"#db9758"],[34,"#a74836"],[21,"#f1ca83"]] :
+        [[37,"#0f3035"],[33,"#356265"],[31,"#0f3035"],[27,"#356265"],
+         [25,"#0f3035"],[14,"#d7b46a"],[3,"#0f3035"]])) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x + 50, y + 50, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  rect(0, 0, 320, 240, theme.menu_bg);
+  for (let row = 0; row < 25; ++row) rect(0, row, 320, 1, statusColor(theme, row));
+  ctx.font = "12px monospace";
+  ctx.textBaseline = "top";
+  const playing = view.value === "playback";
+  const home = view.value === "home";
+  document.querySelector("#navigation").hidden = playing;
+  document.querySelector("#example-row").hidden = !(home || playing);
+  const titles = {playback: "Ahora suena", home: "H2 Classic", library: "Biblioteca", settings: "Ajustes"};
+  const current = menus[view.value]?.[selection];
+  screen.setAttribute("aria-label", current ? `${titles[view.value]} · ${current}` : titles[view.value]);
+  const barInk = statusForeground(theme.bar_bg);
+  ctx.textAlign = "center";
+  text(titles[view.value], 160, 6, barInk);
+  ctx.textAlign = "left";
+  text("♪ 44", 9, 6, barInk);
+  drawBattery(rect, 286, 6, theme.battery_fill, 12);
+  if (!playing) {
+    const width = home ? 208 : 320;
+    const rowHeight = home ? 34 : 30;
+    const rowLeft = home ? 0 : 1;
+    const rowWidth = width - 2 * rowLeft;
+    const markerWidth = 3;
+    if (home) {
+      rect(208, 25, 112, 215, mix(theme.menu_bg, theme.menu_text, 4));
+      rect(208, 25, 1, 215, theme.menu_line);
+      rect(216, 79, 100, 100, mix(theme.menu_line, theme.menu_text, 12));
+      cover(214, 76);
+    }
+    ctx.font = '16px "DejaVu Sans", sans-serif';
+    menus[view.value].forEach((row, index) => {
+      const y = (home ? 25 : 28) + index * rowHeight;
+      const selected = index === selection;
+      if (selected) {
+        for (let line = 0; line < rowHeight; ++line) {
+          rect(rowLeft, y + line, rowWidth, 1, selectionColor(theme.menu_selected, line, rowHeight));
+        }
+        rect(rowLeft, y, markerWidth, rowHeight, theme.menu_marker);
+      } else {
+        const dividerInset = home ? 0 : 12;
+        rect(dividerInset, y + rowHeight - 1, width - 2 * dividerInset, 1, theme.menu_line);
+      }
+      const color = selected ? theme.menu_selected_text : theme.menu_text;
+      const x = 14;
+      const textRight = width - (home ? 20 : 18);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, textRight - x, rowHeight);
+      ctx.clip();
+      text(row, x, y + (home ? 8 : 6), color);
+      ctx.restore();
+      if (home && selected) {
+        for (let step = 0; step < 6; ++step) {
+          rect(192 + step, y + 12 + step, 2, 1, color);
+          rect(192 + step, y + 22 - step, 2, 1, color);
+        }
+      }
+    });
+    return;
+  }
+  rect(0, 25, 320, 215, colors.background);
+  rect(art.x + 2, art.y + 2, 100, 100, colors.divider);
+  cover(art.x, art.y);
+  ctx.font = "14px monospace";
+  text("3/12", 130, 42, colors.secondary);
+  text("▶ Playing", 130, 67, colors.title_color);
+  rect(130, 89, 176, 1, colors.divider);
+  text("FLAC  44.1kHz", 14, 169, colors.secondary);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(title.x, title.y, title.width, 24);
+  ctx.clip();
+  ctx.font = '20px "DejaVu Sans", sans-serif';
+  text(example.value === "long" ? "An artist with a long name - An even longer title" : "Mira - Blue Hour", title.x, title.y + 2, colors.title_color);
+  ctx.restore();
+  const fill = Math.floor(progress.width * 86 / 226);
+  drawProgress(rect, progress, fill, colors.progress_track, colors.progress_fill);
+  text("01:26", 14, times.y, colors.secondary);
+  text("-02:20", 258, times.y, colors.secondary);
+}
+
+view.value = "home";
+let tested = read();
+draw(tested);
+editor.addEventListener("submit", event => {
+  event.preventDefault();
+  try {
+    tested = read();
+    draw(tested);
+    message("Previsualización actualizada.");
+  } catch (error) { message(error.message, true); }
+});
+example.addEventListener("change", () => draw(tested));
+view.addEventListener("change", () => {
+  selection = 0;
+  draw(tested);
+});
+screen.addEventListener("keydown", event => {
+  const rows = menus[view.value];
+  if (!rows || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  selection = (selection + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+  draw(tested);
+});
+function download(name, content, type) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], {type}));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function deviceLayout(layout) {
+  const lines = ["H2-CLASSIC-1"];
+  for (const [section, fields] of Object.entries(schema.fields)) {
+    for (const [key] of fields) lines.push(section + "." + key + "=" + layout[section][key]);
+  }
+  for (const key of Object.keys(schema.colors)) lines.push("colors." + key + "=" + layout.colors[key]);
+  for (const key of ["bar_bg", "bar_line"]) lines.push("interface." + key + "=" + layout.interface[key]);
+  return lines.join("\n") + "\n";
+}
+
+document.querySelector("#save").addEventListener("click", () => {
+  try {
+    download("classic-ui.json", JSON.stringify(read(), null, 2) + "\n", "application/json");
+    message("JSON exportado.");
+  } catch (error) { message(error.message, true); }
+});
+document.querySelector("#device").addEventListener("click", () => {
+  try {
+    download("classic-ui.cfg", deviceLayout(read()), "text/plain");
+    message("Copia classic-ui.cfg a la raíz de la microSD y elige Reload Classic UI en el H2.");
+  } catch (error) { message(error.message, true); }
+});
+document.querySelector("#load").addEventListener("click", () => file.click());
+file.addEventListener("change", async () => {
+  if (!file.files.length) return;
+  try {
+    const layout = validate(JSON.parse(await file.files[0].text()));
+    for (const [section, fields] of Object.entries(inputs)) {
+      for (const [key, input] of Object.entries(fields)) input.value = layout[section][key];
+    }
+    tested = read();
+    draw(tested);
+    message("Diseño cargado.");
+  } catch (error) { message(error.message, true); }
+  finally { file.value = ""; }
+});
+</script>
+</html>

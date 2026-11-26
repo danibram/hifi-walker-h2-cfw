@@ -3,9 +3,16 @@ set -eu
 
 lab_dir="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
-if [ "$#" -ne 0 ]; then
-    printf '%s\n' 'Usage: sh build-docker.sh' >&2
+if [ "$#" -gt 1 ]; then
+    printf '%s\n' 'Usage: sh build-docker.sh [classic-ui.json]' >&2
     exit 2
+fi
+
+if [ "$#" -eq 1 ]; then
+    design="$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
+    test -f "$design"
+    set -- --mount "type=bind,source=$design,target=/classic-ui.json,readonly" \
+        --env H2_CLASSIC_LAYOUT=/classic-ui.json
 fi
 
 r11_source="${H2_R11_SOURCE:-$lab_dir/custom/source/r11-source}"
@@ -26,7 +33,7 @@ if [ "$revision" != unavailable ] && [ -n "$(git -C "$lab_dir" status --porcelai
     revision="$revision+dirty"
 fi
 
-docker run --rm \
+docker run --rm "$@" \
     --mount "type=bind,source=$lab_dir,target=/lab,readonly" \
     --mount "type=bind,source=$r11_source,target=/inputs/r11-source,readonly" \
     --mount "type=bind,source=$stock,target=/inputs/stock.upt,readonly" \
@@ -52,5 +59,10 @@ docker run --rm \
         sha256sum H2-V2.3-Classic-EXPERIMENTAL.upt > SHA256SUMS.txt
         sha256sum -c SHA256SUMS.txt
         printf "version=%s\nsource_revision=%s\n" "$version" "$H2_SOURCE_REVISION" > BUILD-INFO.txt
+        if [ -n "${H2_CLASSIC_LAYOUT:-}" ]; then
+            cp "$H2_CLASSIC_LAYOUT" classic-ui.json
+            layout_checksum="$(sha256sum classic-ui.json)"
+            printf "layout_sha256=%s\n" "${layout_checksum%% *}" >> BUILD-INFO.txt
+        fi
         printf "\nOutput: firmware/custom/%s\n" "${output_dir##*/}"
     '

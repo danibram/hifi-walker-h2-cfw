@@ -7,6 +7,10 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] ||
     exit 2
 fi
 
+layout_file="${H2_CLASSIC_LAYOUT:-}"
+if [ -n "$layout_file" ]; then
+    layout_file="$(CDPATH= cd -- "$(dirname -- "$layout_file")" && pwd)/$(basename -- "$layout_file")"
+fi
 source_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 version="$(cat "$source_dir/../../../VERSION")"
 r11_source="${H2_R11_SOURCE:-$source_dir/../r11-source}"
@@ -50,7 +54,12 @@ while IFS= read -r patch_name; do
     printf 'Applying H2 Classic %s\n' "$patch_name"
     patch --batch --forward --fuzz=0 -p1 < "$source_dir/patches/$patch_name"
 done < "$source_dir/patches/series"
-cp "$source_dir"/fixes/*.h analysis28/addon/
+cp "$source_dir"/fixes/*.h "$source_dir"/addon/*.h analysis28/addon/
+cp "$source_dir/layout.py" "$source_dir/test_menu_palette.py" analysis28/
+python3 "$source_dir/layout.py" "$source_dir/classic-ui.json" analysis28/addon/classic-layout.h
+if [ -n "$layout_file" ]; then
+    python3 "$source_dir/layout.py" "$layout_file" analysis28/custom-layout.h
+fi
 mkdir upload
 ln -s "$stock" upload/H2-Firmware-V2.3.upt
 
@@ -87,6 +96,17 @@ compile_addon
 python3 analysis28/build.py
 python3 "$source_dir/theme.py" analysis28/buildroot "$version"
 python3 run_tests.py
+
+if [ -n "$layout_file" ]; then
+    cp analysis28/custom-layout.h analysis28/addon/classic-layout.h
+    mv analysis28/buildroot analysis28/default-buildroot
+    cp -a analysis28/rootfs analysis28/buildroot
+    compile_addon
+    python3 analysis28/build.py
+    python3 "$source_dir/theme.py" analysis28/buildroot "$version"
+fi
+
+python3 analysis28/test_menu_palette.py "${layout_file:-$source_dir/classic-ui.json}"
 
 mkfs.ubifs -r analysis28/buildroot -m 2048 -e 126976 -c 1024 -x lzo -l 5 \
     -j 8388608 -D analysis28/device-table.txt -o analysis28/rebuilt.ubifs

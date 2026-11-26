@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0-dev.1 — Classic UI
+
+- Split Home with the native translated destinations and a pane for the last
+  cover loaded in Classic or Artwork. Home falls back to the record when
+  there is no cached cover or **Show album art** is disabled.
+- Shared colors and selection styling for Home, standard lists, and settings,
+  plus a Classic status bar. Lists continue to use the HiBy font-size setting.
+- Four selectable Now Playing views. Classic places album art inside the
+  record. Artwork uses a dedicated cover panel, Cassette retains the reels,
+  and Stock restores HiBy's playback view.
+- Live reload for supported positions and colors in `classic-ui.cfg`.
+  The editor exports this device configuration and the build defaults as JSON.
+- Live switching between HiBy, Classic, and SD fonts. Failed loads and saves
+  preserve the current face. Now Playing captions use the correct glyph
+  bearings for track details, elapsed time, and audio quality.
+- Draw the selected playback view on entry and defer file reads for track
+  metadata to the playback timer.
+- The firmware label includes the Classic version. Docker outputs record
+  the source revision and a SHA-256 for the exact update image.
+
+This is a development snapshot. The versioned image still needs package
+verification and hardware testing before release.
+
 ## 0.1.0 — Playback fixes
 
 - Add MP3 bitrate and VBR information to the playback screen, with a sample

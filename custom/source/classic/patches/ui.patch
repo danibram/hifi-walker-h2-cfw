@@ -1,0 +1,979 @@
+--- a/analysis28/addon/cassette.c
++++ b/analysis28/addon/cassette.c
+@@ -11,6 +11,7 @@
+ static u32 phase;
+ static int elapsed,total,playing,transport_status;
+ static void *active;
++static void classic_invalidate_art(void);
+ #include "font.h"
+ #include "tags.h"
+ #include "mp3_quality.h"
+@@ -24,7 +25,7 @@
+ static int title_ready,last_folder_mode=-1;
+ static int append_num(char*b,int at,int n){char t[12];int k=0;if(n<0)n=0;do{t[k++]=(char)('0'+n%10);n/=10;}while(n);while(k)b[at++]=t[--k];b[at]=0;return at;}
+ static int append(char*b,int at,const char*t){while(*t&&at<62)b[at++]=*t++;b[at]=0;return at;}
+-static void metadata(void){
++static void metadata(int first_frame){
+  u8 info[0x58]={0};((void(*)(void*))0x430380)(info);
+  u16 *artist=*(u16**)(info+0x1c),*title=*(u16**)(info+0x28);
+  u16 path[260]={0};((GetParam)0x430080)(2,path,(void*)0);path[259]=0;
+@@ -32,28 +33,29 @@
+   * Re-evaluate on source changes even when the playing path is unchanged. */
+  int folder_mode=*(int*)(0x7827f0+0x4e0)==0x0a;
+  int changed=folder_mode!=last_folder_mode||!wide_equal(path,last_path);
+- if(changed){mp3_quality_read=0;last_folder_mode=folder_mode;for(int i=0;i<260;i++)last_path[i]=path[i];read_track_tags(path);if(folder_mode||!track_number||!album_tracks)folder_start(path);else folder_close();title_ready=0;}
+- folder_step();
++ if(changed&&!first_frame){mp3_quality_read=0;classic_invalidate_art();last_folder_mode=folder_mode;for(int i=0;i<260;i++)last_path[i]=path[i];read_track_tags(path);if(folder_mode||!track_number||!album_tracks)folder_start(path);else folder_close();title_ready=0;}
++ if(!first_frame)folder_step();
+  int n=0;u16 text[512];
+- cassette_format_title(text,path,album_artist_for(path),artist,title);while(text[n])n++;
++ const u16 *album=first_frame?cached_album_artist(path):album_artist_for(path);
++ cassette_format_title(text,path,album,artist,title);while(text[n])n++;
+  text[n]=0;for(int i=0;i<=n;i++)if(text[i]!=title_text[i]){title_ready=0;break;}
+  for(int i=0;i<=n;i++)title_text[i]=text[i];
+  u16 fmt=*(u16*)(info+0x12),sub=*(u16*)(info+0x18);if(fmt==3){if(sub==4)fmt=9;else if(sub!=13)fmt=0;}if(fmt==7){if(sub==10)fmt=8;else if(sub!=2)fmt=0;}static const char*formats[]={"UNKNOWN","MP3","WMA","WAV","MID","AVI","JPG","RM","APE","FLAC","OGG","AAC","AMR","MKV","MOV","MPEGTS","PMP","?","?","?","?","?"};
+  int at=append(quality,0,fmt<22?formats[fmt]:"UNKNOWN");
+  u32 flags=*(u32*)info;int bits=info[0x10],rate=*(int*)(info+0x0c);
+  if (fmt == 1) {
+-  if (!mp3_quality_read && path[0]) {
++  if (!first_frame && !mp3_quality_read && path[0]) {
+    mp3_quality = read_mp3_quality(path);
+    mp3_quality_read = 1;
+   }
+-  if (mp3_quality_read && mp3_quality.kbps) {
++  if ((!first_frame || !changed) && mp3_quality_read && mp3_quality.kbps) {
+    at = append(quality, at, " ");
+    at = append_num(quality, at, mp3_quality.kbps);
+    at = append(quality, at, " kbps");
+   }
+-  if (mp3_quality_read && mp3_quality.variable)
++  if ((!first_frame || !changed) && mp3_quality_read && mp3_quality.variable)
+    at = append(quality, at, " VBR");
+-  if ((!(flags & 0x200) || rate <= 0) && mp3_quality_read && mp3_quality.rate) {
++  if ((!(flags & 0x200) || rate <= 0) && (!first_frame || !changed) && mp3_quality_read && mp3_quality.rate) {
+    rate = mp3_quality.rate;
+    flags |= 0x200;
+   }
+@@ -63,26 +65,46 @@
+   at = append(quality, at, "-bit");
+  }
+  if((flags&0x200)&&rate>0&&rate<=20000000){at=append(quality,at," ");at=append_num(quality,at,rate/1000);if(rate%1000){at=append(quality,at,".");int frac=rate%1000;quality[at++]=(char)('0'+frac/100);if(frac%100){quality[at++]=(char)('0'+frac/10%10);if(frac%10)quality[at++]=(char)('0'+frac%10);}quality[at]=0;}append(quality,at,"kHz");}
+- int dn=track_number,dt=album_tracks;if(folder_mode||!dn||!dt){if(folder_done&&folder_count){dn=folder_index;dt=folder_count;}else{dn=dt=0;}}
++ int dn=first_frame&&changed?0:track_number,dt=first_frame&&changed?0:album_tracks;if(folder_mode||!dn||!dt){if((!first_frame||!changed)&&folder_done&&folder_count){dn=folder_index;dt=folder_count;}else{dn=dt=0;}}
+  at=0;if(!dn||!dt){track_label[0]='-';track_label[1]='-';track_label[2]=0;}else{at=append_num(track_label,at,dn);track_label[at++]='/';append_num(track_label,at,dt);}
+ }
+ 
+ static void *field(void *p,int off){return *(void**)((u8*)p+off);}
+ static void vis(void *p,int yes){if(p)((Visible)0x47d480)(p,!yes);}
+ static void range(void*p,int x,int y,int w,int h){if(p)((Range)0x47d2c0)(p,x,y,w,h);}
+-#include "toggle.h"
++static void playback_range(void *view,int x,int y,int width,int height)
++{
++ if(!view)return;
++ const int *current=(const int*)((const u8*)view+0x24);
++ if(current[0]!=x||current[1]!=y||current[2]!=width||current[3]!=height)
++  range(view,x,y,width,height);
++}
++static void playback_draw_callback(void *view,void (*draw)(void*,Surface*))
++{
++ if(!view||*(void (**)(void*,Surface*))((u8*)view+0x50)==draw)return;
++ ((SetDraw)0x47d220)(view,draw);
++ /* The native widget owns invalidation. */
++}
++#include "reload_layout.h"
++#include "ui_font.h"
+ static void pixel(Surface*s,int x,int y,u32 color){if(x>=0&&y>=0&&x<s->width&&y<s->height)s->pixels[y*s->width+x]=color;}
+-static void rect(Surface*s,int x,int y,int w,int h,u32 c){for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)pixel(s,i,j,c);}
+-static void information_panel(Surface*s,int translucent){
+- for(int y=126;y<240&&y<s->height;y++)for(int x=0;x<260&&x<s->width;x++){
+-  u32 color=0x10141a;
+-  if(translucent){u32 p=s->pixels[y*s->width+x];
+-   color=((((p>>16)&255)+7*16)/8<<16)|((((p>>8)&255)+7*20)/8<<8)|(((p&255)+7*26)/8);
+-  }
+-  pixel(s,x,y,color);
+- }
++static void rect(Surface *surface, int x, int y, int width, int height, u32 color)
++{
++    const int right = x + width < surface->width ? x + width : surface->width;
++    const int bottom = y + height < surface->height ? y + height : surface->height;
++    const int left = x > 0 ? x : 0;
++    for (int row = y > 0 ? y : 0; row < bottom; ++row) {
++        u32 *pixels = surface->pixels + row * surface->width;
++        for (int column = left; column < right; ++column)
++            pixels[column] = color;
++    }
+ }
+-static void small_text(Surface*s,int x,int y,const char*t){for(;*t&&x+8<=260;t++,x+=8){unsigned c=(u8)*t;if(c<32||c>126)c='?';for(int j=0;j<16;j++)for(int i=0;i<8;i++)if(ascii_font[c-32][j]&(1<<i))pixel(s,x+i,y+j,0xedb72b);}}
++
++#include "classic.h"
++#include "classic_art.h"
++#include "status_bar.h"
++#include "toggle.h"
++#include "artwork_view.h"
+ static void disk(Surface*s,int cx,int cy,int r,u32 c){for(int y=-r;y<=r;y++)for(int x=-r;x<=r;x++)if(x*x+y*y<=r*r)pixel(s,cx+x,cy+y,c);}
+ static const signed char dx[24]={20,19,17,14,10,5,0,-5,-10,-14,-17,-19,-20,-19,-17,-14,-10,-5,0,5,10,14,17,19};
+ static const signed char dy[24]={0,5,10,14,17,19,20,19,17,14,10,5,0,-5,-10,-14,-17,-19,-20,-19,-17,-14,-10,-5};
+@@ -91,21 +113,44 @@
+  for(int i=0;i<6;i++){int a=(p+i*4)%24;disk(s,x+dx[a]*3/4,y+dy[a]*3/4,4,0x1a2028);}
+  disk(s,x,y,8,0xedb72b);disk(s,x,y,4,0xebedf1);disk(s,x,y,2,0x292f39);
+ }
+-static const u16 digits[10]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf};
+-static void digit(Surface*s,int x,int y,int n){u16 bits=digits[n%10];for(int j=0;j<5;j++)for(int i=0;i<3;i++)if(bits&(1u<<(14-j*3-i)))rect(s,x+i*3,y+j*3,3,3,0xedb72b);}
+-static void clock_draw(Surface*s,int x,int y,int ms){
+- if(ms<0)ms=0;int sec=ms/1000,min=sec/60;if(min>999)min=999;
+- if(min>=100){digit(s,x,y,min/100);x+=12;}
+- digit(s,x,y,min/10%10);digit(s,x+12,y,min%10);rect(s,x+25,y+3,3,3,0xedb72b);rect(s,x+25,y+9,3,3,0xedb72b);digit(s,x+31,y,sec/10%6);digit(s,x+43,y,sec%10);
++static void clock_draw(Surface *surface, int x, int y, int ms, int right_aligned)
++{
++ int seconds = ms > 0 ? ms / 1000 : 0;
++ int minutes = seconds / 60;
++ if (minutes > 999)
++  minutes = 999;
++ char time[7];
++ int length = 0;
++ if (minutes >= 100)
++  time[length++] = '0' + minutes / 100;
++ time[length++] = '0' + minutes / 10 % 10;
++ time[length++] = '0' + minutes % 10;
++ time[length++] = ':';
++ time[length++] = '0' + seconds / 10 % 6;
++ time[length++] = '0' + seconds % 10;
++ time[length] = 0;
++ if (right_aligned)
++  x -= classic_text_width(time);
++ classic_text(surface, x, y, 260, time, 0xedb72b);
+ }
+ void cassette_draw(void *view,Surface*s){
+  (void)view;if(!s||!s->pixels||s->busy||s->width<=0||s->height<=0||s->width>320||s->height>240)return;
+- if(!cassette_enabled){
+-  /* Stock timer continues choosing artwork/wallpaper according to Show album art. */
+-  if(!active||view==field(active,0xc))rect(s,0,25,320,215,0x10141a);
+-  ((void(*)(void*,Surface*))0x483660)(view,s);
+-  rect(s,260,25,60,215,0x10141a);
+- }else{
++ if (playback_view == VIEW_CLASSIC) {
++     const ClassicPlayback playback = {
++         .elapsed_ms = elapsed,
++         .duration_ms = total,
++         .transport_status = transport_status,
++         .track_label = track_label,
++         .quality = quality,
++         .art = classic_current_art(active),
++     };
++     classic_draw(s, &playback);
++     return;
++ }
++ if (playback_view == VIEW_ARTWORK) {
++     artwork_draw(s, classic_current_art(active));
++     return;
++ }
+  rect(s,0,25,320,215,0x10141a);
+  // Mechanical cassette face, kept above the text area.
+  rect(s,9,31,242,91,0x59616c);rect(s,10,32,240,89,0x2b323c);
+@@ -113,35 +158,24 @@
+  rect(s,99,61,62,25,0x4c3c2b);rect(s,101,65,58,17,0x191613);
+  reel(s,69,77,phase);reel(s,191,77,phase);
+  for(int i=0;i<4;i++){int x=(i&1)?244:16,y=(i&2)?114:40;disk(s,x,y,2,0xc0c6cd);pixel(s,x,y,0x1a1d21);}
+- }
+- int translucent=!cassette_enabled&&active&&view==field(active,0x2c)&&field(view,0x74)&&((int(*)(int))0x424860)(0x20);
+- information_panel(s,translucent);rect(s,10,126,240,1,0x35404b);
++ rect(s,10,126,240,1,0x35404b);
+  rect(s,10,174,240,5,0x424b56);
+  int n=0;if(total>0&&elapsed>0){n=(int)(((u32)elapsed/1000*240)/((u32)total/1000+1));if(n>240||elapsed>=total)n=240;}
+  rect(s,10,174,n,5,0xedb72b);
+- clock_draw(s,10,188,elapsed);clock_draw(s,total/60000>=100?186:198,188,total);
+- int len=0;while(track_label[len])len++;small_text(s,130-len*4,188,track_label);
+- small_text(s,10,157,quality);
++ clock_draw(s,10,188,elapsed,0);clock_draw(s,250,188,total,1);
++ classic_text(s,130-classic_text_width(track_label)/2,188,260,track_label,0xedb72b);
++ classic_text(s,10,157,260,quality,0xedb72b);
+  // Small transport indicator; title is drawn by the original Unicode text widget.
+  if(playing){for(int x=0;x<10;x++)rect(s,13+x,215+x/2,1,11-x,0xedb72b);}else if(transport_status==2){rect(s,13,215,10,10,0xedb72b);}else{rect(s,13,215,3,11,0xedb72b);rect(s,19,215,3,11,0xedb72b);}
+ }
+-/* The topbar's native draw callback paints only its background. Its children
+- * retain their battery, volume, Bluetooth and transport drawing callbacks. */
+-void cassette_topbar_draw(void*view,Surface*s){
+- const char*n=((const char*(*)(void))0x45eb00)();const char*want="lg_activity_music_playing";int match=n!=0;
+- if(n){while(*want&&*n==*want){n++;want++;}match=!*want&&!*n;}
+- if(!match){((void(*)(void*,Surface*))0x478900)(view,s);return;}
+- if(!s||!s->pixels||s->busy||s->width<=0||s->height<=0||s->width>320||s->height>240)return;
+- rect(s,0,0,320,25,0x10141a);
+-}
+-__attribute__((section(".entry"))) int cassette_tick(int event,void*state){
++static int update_playback(int event,void *state,int first_frame){
+  load_setting();
+  int result=((int(*)(int,void*))0x435860)(event,state);
+- if(!state)return result;
++ if(!state||playback_view==VIEW_STOCK)return result;
+  if(!((int(*)(void))0x48cf60)())return result;
+- if(active!=state){title_ready=0;active=state;void*c=field(state,0x2c);if(c)for(int i=0;i<4;i++)cover_range[i]=*(int*)((u8*)c+0x24+4*i);}
++ if(active!=state){classic_invalidate_art();title_ready=0;active=state;void*c=field(state,0x2c);if(c)for(int i=0;i<4;i++)cover_range[i]=*(int*)((u8*)c+0x24+4*i);}
+  transport_status=((int(*)(void))0x430cc0)();playing=transport_status==0;
+- if(playing&&cassette_enabled)phase=(phase+1)%24;
++ if(playing&&playback_view==VIEW_CASSETTE)phase=(phase+1)%24;
+  ((GetParam)0x430080)(5,&elapsed,&total);
+  /* Native seek adjustment keeps the pending absolute position at +0x6c.
+   * Timer 13 exists while keys are being held and for the 800 ms commit delay.
+@@ -149,17 +183,33 @@
+  if(((int(*)(int))0x496a80)(13))elapsed=*(int*)((u8*)state+0x6c);
+  if(elapsed<0)elapsed=0;
+  if(total>0&&elapsed>total)elapsed=total;
+- metadata();
+- void*top=((void*(*)(void))0x4797c0)();if(top){((SetDraw)0x47d220)(top,cassette_topbar_draw);((Void1)0x47d0c0)(top);}
++ metadata(first_frame);
+  void *wall=field(state,0x0c),*cover=field(state,0x2c);
+- if(wall)((SetDraw)0x47d220)(wall,cassette_draw);
+- if(cover){((SetDraw)0x47d220)(cover,cassette_draw);if(cassette_enabled)range(cover,0,0,260,240);else range(cover,cover_range[0],cover_range[1],cover_range[2],cover_range[3]);}
++ playback_draw_callback(wall,cassette_draw);
++ if(cover){
++  playback_draw_callback(cover,cassette_draw);
++  if(playback_view==VIEW_CASSETTE)playback_range(cover,0,0,260,240);
++  else playback_range(cover,cover_range[0],cover_range[1],cover_range[2],cover_range[3]);
++ }
+  // Remove artwork/lyrics and old translucent panels from the playback area.
+  vis(field(state,0x10),0);vis(field(state,0x14),0);vis(field(state,0x30),0);
+  vis(field(state,0x528),0);vis(field(state,0x52c),0);
++ void *button_group = field(state, 0x44);
++ vis(button_group, playback_view == VIEW_CASSETTE);
+  void*progress=field(state,0x60);if(progress)vis(field(progress,0),0);
+  void*title=field(state,0x98);
+- if(title){range(title,10,130,240,26);vis(title,1);if(!title_ready){((void(*)(void*,u16*))field(title,0x74))(title,title_text);title_ready=1;}((void(*)(void*,int,int))field(title,0x78))(title,20,20);((void(*)(void*,u32))field(title,0x7c))(title,0xedb72b);
++ if(title){
++  if (playback_view == VIEW_CLASSIC)
++      playback_range(title, CLASSIC_TITLE_X, CLASSIC_TITLE_Y, CLASSIC_TITLE_WIDTH, CLASSIC_TITLE_HEIGHT);
++  else if (playback_view == VIEW_ARTWORK)
++      playback_range(title, ARTWORK_MARGIN, ARTWORK_TITLE_Y, ARTWORK_PROGRESS_WIDTH, 22);
++  else
++      playback_range(title, 10, 130, 240, 26);
++  vis(title,1);
++  if(!title_ready){((void(*)(void*,u16*))field(title,0x74))(title,title_text);title_ready=1;}
++  ((void(*)(void*,int,int))field(title,0x78))(title,20,20);
++  ((void(*)(void*,u32))field(title,0x7c))(title,playback_view == VIEW_CLASSIC ? CLASSIC_TITLE_COLOR :
++      playback_view == VIEW_ARTWORK ? ARTWORK_TEXT : 0xedb72b);
+   /* The native marquee moves 3 pixels every 200 ms. Change only this title's
+    * active step to 4; retain zero during endpoint pauses and preserve direction.
+    * Native scrolling still decides whether text overflows and clamps its ends. */
+@@ -167,3 +217,17 @@
+  }
+  ((Void1)0x47d0c0)(field(state,0));return result;
+ }
++
++__attribute__((section(".entry"))) int cassette_tick(int event,void *state)
++{
++ return update_playback(event,state,0);
++}
++
++/* Apply the selected view during plane creation, before timer 14 starts. */
++int cassette_playing_init(int event, void *state)
++{
++ return update_playback(event,state,1);
++}
++
++#include "launcher.h"
++#include "menu_style.h"
+--- a/analysis28/addon/toggle.h
++++ b/analysis28/addon/toggle.h
+@@ -1,32 +1,67 @@
+ /* Separate persistent preference; existing stock setting IDs are untouched. */
+-static int cassette_enabled=1,setting_loaded,setting_error,cassette_menu_index=-1;
++typedef enum {
++    VIEW_ARTWORK = 0,
++    VIEW_CASSETTE = 1,
++    VIEW_CLASSIC = 2,
++    VIEW_STOCK = 3,
++} PlaybackView;
++
++static PlaybackView playback_view = VIEW_CLASSIC;
++static int setting_loaded,setting_error,cassette_menu_index=-1;
+ static const u16 setting_path[]=u"/data/cassette-view.cfg",setting_temp[]=u"/data/cassette-view.tmp";
+-static const u16 setting_label[]=u"Cassette animation",setting_on[]=u"On",setting_off[]=u"Off",setting_failed[]=u"Error";
++static const u16 setting_label[]=u"Now Playing view",setting_failed[]=u"Error";
++static const u16 *const playback_view_labels[] = {u"Artwork", u"Cassette", u"Classic", u"Stock"};
++static const u16 reload_label[]=u"Reload Classic UI", reload_ok[]=u"OK", reload_idle[]=u"";
++static int reload_menu_index=-1, reload_result;
+ static int cover_range[4];
+ static void load_setting(void){
+  if(setting_loaded)return;setting_loaded=1;
+  void*f=((void*(*)(const u16*,const char*))0x491000)(setting_path,"rb");if(!f)return;
+  u8 b[9]={0};int n=((int(*)(void*,int,int,void*))0x4910a0)(b,1,9,f);((int(*)(void*))0x491080)(f);
+- if(n==8&&b[0]=='H'&&b[1]=='2'&&b[2]=='C'&&b[3]=='V'&&b[4]==1&&b[5]<=1&&b[6]==(u8)(b[5]^255)&&b[7]=='\n')cassette_enabled=b[5];
++ if(n==8&&b[0]=='H'&&b[1]=='2'&&b[2]=='C'&&b[3]=='V'&&b[4]==1&&
++    b[5]<=VIEW_STOCK&&b[6]==(u8)(b[5]^255)&&b[7]=='\n')playback_view=(PlaybackView)b[5];
+ }
+-static int save_setting(int enabled){
+- u8 b[8]={'H','2','C','V',1,(u8)enabled,(u8)(enabled^255),'\n'};
++static int save_setting(PlaybackView view){
++ u8 b[8]={'H','2','C','V',1,(u8)view,(u8)(view^255),'\n'};
+  void*f=((void*(*)(const u16*,const char*))0x491000)(setting_temp,"wb");if(!f)return 0;
+  int n=((int(*)(const void*,int,int,void*))0x4910e0)(b,1,8,f);int closed=((int(*)(void*))0x491080)(f);
+  if(n!=8||closed)return 0;
+  return ((int(*)(const u16*,const u16*))0x491300)(setting_temp,setting_path)==0;
+ }
+-int cassette_settings_model(void*activity){
+- load_setting();setting_error=0;cassette_menu_index=-1;
+- int ret=((int(*)(void*))0x4b2120)(activity);if(ret||!activity)return ret;
+- void*list=field(activity,0x104);if(!list)return ret;int count=*(int*)((u8*)list+0xc);
+- u32 item[0x89]={0};item[1]=0xffffffffu;u16*label=(u16*)((u8*)item+8);for(int i=0;setting_label[i];i++)label[i]=setting_label[i];
+- ((int(*)(void*,void*))field(list,0x18))(list,item);
+- if(*(int*)((u8*)list+0xc)==count+1)cassette_menu_index=count;
+- return ret;
++static int ui_font_menu_index = -1;
++
++static int append_settings_row(void *list, const u16 *title)
++{
++ const int index = *(int *)((u8 *)list + 0xc);
++ u32 item[0x89] = {0};
++ item[1] = 0xffffffffu;
++ wide_copy((u16 *)((u8 *)item + 8), title, 128);
++ ((int (*)(void *, void *))field(list, 0x18))(list, item);
++ return *(int *)((u8 *)list + 0xc) == index + 1 ? index : -1;
+ }
++
++int cassette_settings_model(void *activity)
++{
++ load_setting();
++ setting_error = 0;
++ cassette_menu_index = reload_menu_index = ui_font_menu_index = -1;
++ const int result = ((int (*)(void *))0x4b2120)(activity);
++ if (result || !activity)
++  return result;
++ void *list = field(activity, 0x104);
++ if (list) {
++  cassette_menu_index = append_settings_row(list, setting_label);
++  if (cassette_menu_index >= 0)
++   reload_menu_index = append_settings_row(list, reload_label);
++  if (reload_menu_index >= 0) {
++   load_ui_font();
++   ui_font_menu_index = append_settings_row(list, ui_font_label);
++  }
++ }
++ return result;
++}
+ void*cassette_settings_row(void*list,int index,void*row,int selected){
+- if(index!=cassette_menu_index||index<0)return ((void*(*)(void*,int,void*,int))0x4af060)(list,index,row,selected);
++ if(index<0||(index!=cassette_menu_index&&index!=reload_menu_index&&index!=ui_font_menu_index))return ((void*(*)(void*,int,void*,int))0x4af060)(list,index,row,selected);
+  load_setting();
+  if(!row){
+   row=((void*(*)(int,const char*))0x45ed20)(5,"lg_viewgroup");if(!row)return 0;range(row,0,0,320,30);
+@@ -34,7 +69,14 @@
+  }
+  for(int i=0;i<2;i++){
+   void*t=((void*(*)(void*,int))0x47d7a0)(row,i);int r[4]={i?230:10,0,i?80:220,30};
+-  const u16*text=i?(setting_error?setting_failed:(cassette_enabled?setting_on:setting_off)):setting_label;
++  const u16*text=i?(setting_error?setting_failed:playback_view_labels[playback_view]):setting_label;
++  if (index==reload_menu_index)
++   text=i?(reload_result>0?reload_ok:reload_result<0?setting_failed:reload_idle):reload_label;
++  if (index == ui_font_menu_index) {
++   text = i ? (ui_font_error ? setting_failed : ui_font_value()) : ui_font_label;
++   r[0] = i ? 156 : 10;
++   r[2] = i ? 154 : 146;
++  }
+   ((void(*)(void*,int,const u16*,int,int*))0x4aea20)(t,i?4:0,text,selected,r);
+  }
+  return row;
+@@ -44,18 +86,39 @@
+  if(a&&event&&cassette_menu_index>=0){
+   void*list=field(a,0xfc);int modal=0;void*d=field(a,0x144);if(d&&!(*(u32*)((u8*)d+0x4c)&2))modal=1;
+   u32*e=event;
+-  if(list&&!modal&&e[1]==2&&(e[2]==0x10||e[2]==0x800)&&((int(*)(void*))field(list,0x9c))(list)==cassette_menu_index){
+-   load_setting();int next=!cassette_enabled;
+-   if(save_setting(next)){cassette_enabled=next;setting_error=0;}else setting_error=1;
+-   void*row=((void*(*)(void*,int))0x47d7a0)(field(list,0x64),cassette_menu_index-*(int*)((u8*)list+0xc4));
+-   if(row)cassette_settings_row(list,cassette_menu_index,row,1);
++  if (list&&!modal&&e[1]==2&&(e[2]==0x10||e[2]==0x800)) {
++   int selected=((int(*)(void*))field(list,0x9c))(list);
++   if (selected==cassette_menu_index) {
++    load_setting();
++    PlaybackView next=playback_view==VIEW_STOCK?VIEW_ARTWORK:(PlaybackView)(playback_view+1);
++    if (save_setting(next)) {
++     playback_view=next;
++     title_ready=0;
++     classic_invalidate_art();
++     setting_error=0;
++    } else setting_error=1;
++   } else if (reload_menu_index>=0&&selected==reload_menu_index) {
++    const u32 old_bar_bg = CLASSIC_BAR_BG, old_bar_line = CLASSIC_BAR_LINE;
++    reload_result=reload_classic_layout()?1:-1;
++    if (reload_result>0) {
++     title_ready=0;
++     if (old_bar_bg != CLASSIC_BAR_BG || old_bar_line != CLASSIC_BAR_LINE)
++      classic_refresh_status_bar();
++    }
++   } else if (ui_font_menu_index >= 0 && selected == ui_font_menu_index) {
++    if (change_ui_font(a)) title_ready=0;
++   } else {
++    return ((int(*)(void*,void*))0x4b1440)(view,event);
++   }
++   void*row=((void*(*)(void*,int))0x47d7a0)(field(list,0x64),selected-*(int*)((u8*)list+0xc4));
++   if(row)cassette_settings_row(list,selected,row,1);
+    ((Void1)0x47d0c0)(list);return 1;
+   }
+  }
+  return ((int(*)(void*,void*))0x4b1440)(view,event);
+ }
+ void cassette_plane_destroy(void*state){
+- if(active==state){active=0;title_ready=0;last_path[0]=0;folder_close();}
++ if(active==state){active=0;classic_invalidate_art();title_ready=0;last_path[0]=0;folder_close();}
+  ((Void1)0x4364c0)(state);
+ }
+ /* Hook only lg_music_player_next's negative-result cleanup. ORDER=2 returns
+--- a/analysis28/test_addon.py
++++ b/analysis28/test_addon.py
+@@ -75,8 +75,13 @@
+   struct.pack_into('<I',b,28,0x1008000);struct.pack_into('<I',b,40,0x1008200)
+   u.mem_write(0x1008000,artist_tag.encode('utf-16-le')+b'\0\0');u.mem_write(0x1008200,song_tag.encode('utf-16-le')+b'\0\0');u.mem_write(regs[0],bytes(b))
+  elif a==0x491000:
+-  if wide(regs[0])=='/data/cassette-view.cfg':out=0
+-  else:assert wide(regs[0])==path;position=0;out=0x1234
++  filename = wide(regs[0])
++  if filename in ('/data/cassette-view.cfg', '/data/classic-ui-font.cfg'):
++   assert cstr(regs[1]) == 'rb'
++   out = 0
++  else:
++   assert filename == path
++   position=0;out=0x1234
+  elif a==0x4910a0:
+   assert regs[1]==1 and regs[3]==0x1234
+   b=file_data[position:position+regs[2]];u.mem_write(regs[0],b) if b else None;position+=len(b);out=len(b);file_reads+=1
+@@ -91,6 +96,8 @@
+  u.emu_start(addr,stop,count=10000000);assert u.reg_read(UC_MIPS_REG_PC)==stop
+  return u.reg_read(UC_MIPS_REG_V0)
+ def cstr(a):return bytes(u.mem_read(a,64)).split(b'\0')[0].decode()
++if 'playback_view' in sy:
++ w32(sy['playback_view'],1)
+ assert call(0x900000,14,state)==17 and r32(sy['phase'])==1
+ assert r32(sy['elapsed'])==46000 and r32(sy['total'])==226000
+ assert cstr(sy['quality'])=='FLAC 24-bit 48kHz'
+@@ -116,11 +123,6 @@
+ path='0:\\Music\\Näide session.wav'
+ for artist_tag,song_tag,expected in [('VA','VA','Näide session.wav'),('','','Näide session.wav'),('Artist','','Näide session.wav'),('Unknown Artist','Unknown Title','Näide session.wav'),('VA','Real Song','VA - Real Song'),('','Real Song','Real Song')]:
+  call(0x900000,14,state);assert set_titles[-1]==expected,(artist_tag,song_tag,set_titles[-1])
+-# Topbar renderer modifies only top 25 rows and preserves every other pixel.
+-u.mem_write(pixels,b'\x66'*320*240*4);call(sy['cassette_topbar_draw'],0x100a000,surface)
+-assert bytes(u.mem_read(pixels,320*25*4))==struct.pack('<I',0x10141a)*(320*25)
+-assert bytes(u.mem_read(pixels+320*25*4,320*215*4))==b'\x66'*(320*215*4)
+-activity='lg_activity_sys_set';calls.clear();call(sy['cassette_topbar_draw'],0x100a000,surface);assert any(c[0]=='0x478900' for c in calls)
+ # A large folder completes incrementally; non-audio files and directories excluded.
+ folder_extra=[('01.wav',0)]+[(f'{i+2}.wav',0) for i in range(70)]+[('cover.png',0),('folder.mp3',16)]
+ path='0:\\Music\\01.wav';file_data=b'RIFF';call(0x900000,14,state);assert cstr(sy['track_label'])=='--'
+@@ -137,4 +139,4 @@
+  d.rectangle((260,25,319,239),fill='#10141a');d.text((274,55),'MENU',font=small,fill='#edb72b');d.text((277,99),'PREV',font=small,fill='#edb72b');d.text((277,145),'PLAY',font=small,fill='#edb72b');d.text((277,189),'NEXT',font=small,fill='#edb72b')
+  images.append(im.resize((640,480),Image.Resampling.NEAREST))
+ images[0].save('analysis28/cassette-layout-preview.png');images[0].save('analysis28/cassette-layout-preview.gif',save_all=True,append_images=images[1:],duration=250,loop=0)
+-print('PASS: compiled MIPS R9 renderer: playing=0, pause=1/stop=2 freeze; elapsed 00:46 / duration 03:46; FLAC quality; artist-title; real vendor get_param returns elapsed/duration and file path; real vendor visibility setter hides all old panels/lyrics and shows title; 24 frames; framebuffer bounds; screen-off suppression; tag reads cached; FLAC TRACKNUMBER/TOTALTRACKS and n/total; ID3v2.3 TRCK; missing and malformed tags; filename fallback with extension/Unicode; VA placeholder pair; genuine VA artist retained; full dark sidebar; scoped dark topbar and stock callback outside playback; audio-only natural-order folder fallback; incremental 71-file scan; stock button callbacks unchanged; custom yellow palette.')
++print('PASS: compiled MIPS R9 renderer: playing=0, pause=1/stop=2 freeze; elapsed 00:46 / duration 03:46; FLAC quality; artist-title; real vendor get_param returns elapsed/duration and file path; real vendor visibility setter hides all old panels/lyrics and shows title; 24 frames; framebuffer bounds; screen-off suppression; tag reads cached; FLAC TRACKNUMBER/TOTALTRACKS and n/total; ID3v2.3 TRCK; missing and malformed tags; filename fallback with extension/Unicode; VA placeholder pair; genuine VA artist retained; full dark sidebar; audio-only natural-order folder fallback; incremental 71-file scan; stock button callbacks unchanged; custom yellow palette.')
+--- a/analysis28/test_menu_model.py
++++ b/analysis28/test_menu_model.py
+@@ -25,7 +25,7 @@
+  if a==ADD:
+   assert r[0]==model and len(items)<capacity;item=bytes(u.mem_read(r[1],0x224));items.append(item);u.mem_write(rows+0x224*(len(items)-1),item);w32(model+0xc,len(items));ret();return
+  if a==COUNT:ret(len(items));return
+- if a==SORT:assert len(items)==capacity-1;ret();return
++ if a==SORT:assert len(items)==capacity-3;ret();return
+  if a==GET:ret(rows+r[1]*0x224 if r[1]<len(items) else 0);return
+  base_hook(u,a,size,_)
+ u.hook_add(UC_HOOK_CODE,menu_hook)
+@@ -34,8 +34,11 @@
+  for i in range(15):w32(0x761950+4*i,i if i in enabled else 0xffffffff)
+  for r,v in [(UC_MIPS_REG_S3,menu),(UC_MIPS_REG_GP,0x7855c0),(UC_MIPS_REG_SP,0x10ff000),(UC_MIPS_REG_RA,stop)]:u.reg_write(r,v)
+  w32(0x10ff018,0x7855c0);u.emu_start(0x4b2374,stop,count=1000000);assert u.reg_read(UC_MIPS_REG_PC)==stop
+- assert allocs==[len(enabled)+1] and len(items)==len(enabled)+1
+- assert [struct.unpack_from('<I',b,0)[0] for b in items[:-1]]==enabled
+- assert items[-1][8:].decode('utf-16le').split('\0')[0]=='Cassette animation'
+- assert struct.unpack_from('<I',items[-1],4)[0]==0xffffffff and r32(sy['cassette_menu_index'])==len(enabled)
+-print('PASS: V2.3 native Settings model, allocation and patched callsite with 0/1/4/15 enabled stock rows; filtering, item size, extra slot and sentinel ID verified.')
++ assert allocs==[len(enabled)+3] and len(items)==len(enabled)+3
++ assert [struct.unpack_from('<I',b,0)[0] for b in items[:-3]]==enabled
++ captions = [item[8:].decode('utf-16le').split('\0')[0] for item in items[-3:]]
++ assert captions == ['Now Playing view', 'Reload Classic UI', 'UI font']
++ for offset, symbol in enumerate(('cassette_menu_index', 'reload_menu_index', 'ui_font_menu_index')):
++  assert r32(sy[symbol]) == len(enabled) + offset
++ assert all(struct.unpack_from('<I',item,4)[0]==0xffffffff for item in items[-3:])
++print('PASS: V2.3 native Settings model with 0/1/4/15 enabled stock rows and three Classic controls.')
+--- a/analysis28/test_toggle.py
++++ b/analysis28/test_toggle.py
+@@ -8,6 +8,7 @@
+ model=0x1010000;menu=0x1011000;listview=0x1012000;root=0x1013000;evt=0x1014000;container=0x1015000
+ heap=0x1020000;children={};texts={};selected_index=9;album_art=1
+ MODEL_ADD=stub+40;SELECT=stub+44;cover=r32(state+0x2c);wall=r32(state+12);wallimage=0x1018000;artimage=0x1019000
++controls=0x101a000;w32(state+0x44,controls)
+ w32(menu+0x104,model);w32(menu+0xfc,listview);w32(model+0x18,MODEL_ADD);w32(listview+0x9c,SELECT);w32(listview+0x64,container)
+ for i,off in enumerate([0x144]):w32(menu+off,0x1016000+i*0x100);w32(0x1016000+i*0x100+0x4c,2)
+ for p in [wallimage,artimage]:w32(p+12,260);w32(p+16,215)
+@@ -15,10 +16,135 @@
+ u.mem_write(cover+0x24,struct.pack('<4I',0,25,260,215));u.mem_write(wall+0x24,struct.pack('<4I',0,25,260,215));w32(wall+0x40,wallimage)
+ 
+ def ret(v=0):u.reg_write(UC_MIPS_REG_V0,v&0xffffffff);u.reg_write(UC_MIPS_REG_PC,u.reg_read(UC_MIPS_REG_RA))
++font_data = font_pending = None
++font_entries = [('Zulu.ttf', 0), ('No.txt', 0), ('Beta.otf', 16), ('Broken.ttf', 0), ('Acentos.TTC', 0), ('helvetica.TTC', 0)]
++font_index = -1
++font_opens = []
++font_released = []
++font_locked = False
++font_native = 0x1050000
++font_cache = 0x1052000
++font_library = 0x1052100
++font_window = 0x1052200
++font_view = 0x1052300
++font_caption = 0x1052400
++font_text = 0x1052500
++font_updates = []
++font_install_error = False
++font_classic_available = True
++font_metrics, font_slot, font_bitmap = 0x1041000, 0x1041100, 0x1041200
++stock_fonts = (0x1041300, 0x1041400)
++classic_font, accents_font, zulu_font = 0x1041500, 0x1041600, 0x1041700
++for font_face in (*stock_fonts, classic_font, accents_font, zulu_font):
++ w32(font_face, 1)
++ w32(font_face + 0x54, font_slot)
++ w32(font_face + 0x58, font_metrics)
++ w32(font_face + 0x5c, font_face + 0x80)
++w32(menu + 0x20, font_window)
++w32(font_window + 0x2c, font_view)
++w32(font_caption + 0x1c, 0x486500)
++w32(font_caption + 0x9c, font_text)
++u.mem_write(font_text, 'Settings\0'.encode('utf-16-le'))
++w32(font_metrics + 0x18, 12*64)
++w32(font_metrics + 0x1c, 0xffffff00)
++for offset, value in [(0x40, 5*64), (0x4c, 3), (0x50, 3), (0x54, 3),
++                      (0x58, font_bitmap), (0x5c, 0x00020100), (0x64, 1), (0x68, 10)]:
++ w32(font_slot + offset, value)
++u.mem_write(font_bitmap, b'\xff'*9)
++
++def font_hook(a, r):
++ global font_data, font_pending, font_index, font_locked
++ if a == 0x498320:
++  assert r[0] == font_native and not font_locked
++  u.mem_write(font_native + 0xac, bytes(14 * 268))
++  for i, face in enumerate(stock_fonts):
++   record = font_native + 0xac + 268*i
++   w32(record, face)
++   w32(record + 264, i)
++  w32(font_native + 0x84, font_library)
++  w32(font_native + 0xf54, len(stock_fonts))
++  w32(font_native + 0xf5c, font_cache)
++  ret();return True
++ if a in (0x471d80, 0x471d40):
++  assert r[0] == font_native and font_locked == (a == 0x471d40)
++  font_locked = not font_locked
++  ret();return True
++ if a == 0x746770:
++  u.mem_write(r[0], bytes(u.mem_read(r[1], r[2])))
++  ret(r[0]);return True
++ if a == 0x470160:
++  assert font_locked and r[:2] == [font_native + 0x84, font_native + 0x60]
++  assert r32(r[2]) in (classic_font, accents_font, zulu_font)
++  ret(-1 if font_install_error else 0);return True
++ if a == 0x632d80:
++  assert font_locked and r[0] in (classic_font + 0x80, accents_font + 0x80, zulu_font + 0x80)
++  ret(1);return True
++ if a == 0x47d800:
++  assert not font_locked and r[:2] == [font_view, 0]
++  u.reg_write(UC_MIPS_REG_A0, font_caption)
++  u.reg_write(UC_MIPS_REG_PC, r[2])
++  return True
++ if a == 0x4868a0 and r[0] == font_caption:
++  assert r[1] == font_text
++  font_updates.append(r[0])
++  ret();return True
++ if a == 0x637c40:
++  w32(r[1], font_metrics);ret();return True
++ if a == 0x491000 and wide(r[0]).startswith('/data/classic-ui-font.'):
++  ret(0x9878 if cstr(r[1])=='wb' or font_data is not None else 0);return True
++ if a == 0x4910a0 and r[3] == 0x9878:
++  data = font_data[:r[2]]
++  u.mem_write(r[0], data);ret(len(data));return True
++ if a == 0x4910e0 and r[3] == 0x9878:
++  font_pending = bytes(u.mem_read(r[0], r[2]));ret(r[2]);return True
++ if a == 0x491080 and r[0] == 0x9878:
++  ret();return True
++ if a == 0x491300 and wide(r[0]) == '/data/classic-ui-font.tmp':
++  assert wide(r[1]) == '/data/classic-ui-font.cfg'
++  if io_fail == 'rename':
++   ret(-1);return True
++  font_data = font_pending;ret();return True
++ if (a == 0x4914c0 and wide(r[0]) == '/mnt/sd_0/fonts/') or (a == 0x491400 and font_index >= 0):
++  if a == 0x4914c0:
++   font_index = 0
++   dest = r[1]
++  else:
++   font_index += 1
++   dest = r[0]
++  if font_index >= len(font_entries):
++   if a == 0x4914c0: font_index = -1
++   ret(-1);return True
++  name, attrs = font_entries[font_index]
++  w32(dest + 16, attrs)
++  u.mem_write(dest + 26, (name + '\0').encode('utf-16-le'))
++  ret();return True
++ if a == 0x4915e0 and font_index >= 0:
++  font_index = -1;ret();return True
++ if a == 0x47a840:
++  u.mem_write(r[1], wide(r[0]).encode('utf-8') + b'\0');ret();return True
++ if a == 0x63a080:
++  assert font_locked and r[0] == font_library and r[2] == 0
++  name = cstr(r[1])
++  font_opens.append(name)
++  if name.endswith('/Broken.ttf') or (name.endswith('/Helvetica.ttc') and not font_classic_available):
++   ret(1);return True
++  faces = {'Helvetica.ttc': classic_font, 'Acentos.TTC': accents_font, 'Zulu.ttf': zulu_font}
++  w32(r[3], faces[Path(name).name]);ret();return True
++ if a == 0x639920:
++  assert font_locked and r[0] in (classic_font, accents_font, zulu_font)
++  font_released.append(r[0])
++  ret();return True
++ if a == 0x632e00:
++  ret(r[1] if r[1]<0x2000 else 0);return True
++ if a in (0x632ce0, 0x632a00, 0x634d80, 0x633960, 0x6320e0):
++  ret();return True
++ return False
++
+ def extra_hook(u,a,size,_):
+  global settings,pending,open_mode,renames,delegates,heap
+  if 0x435dcc<=a<0x435e04 or 0x436170<=a<0x4361ac or 0x483660<=a<0x483754 or 0x483500<=a<0x48355c:return
+  regs=[u.reg_read(r) for r in [UC_MIPS_REG_A0,UC_MIPS_REG_A1,UC_MIPS_REG_A2,UC_MIPS_REG_A3]]
++ if font_hook(a, regs):return
+  if a==0x424860:assert regs[0]==0x20;ret(album_art);return
+  if a==0x4215a0:assert regs[0]==0x14;ret(artimage);return
+  if a==orig_sy['lg_draw_image_bitmap_sub']:
+@@ -41,7 +167,7 @@
+   ret(-1 if io_fail=='rename' else 0);return
+  if a==0x4b2120:w32(model+0xc,native_counts);ret();return
+  if a==MODEL_ADD:
+-  assert regs[0]==model and wide(regs[1]+8)=='Cassette animation' and r32(regs[1]+4)==0xffffffff;w32(model+0xc,r32(model+0xc)+1);ret();return
++  assert regs[0]==model and wide(regs[1]+8) in ('Now Playing view','Reload Classic UI','UI font') and r32(regs[1]+4)==0xffffffff;w32(model+0xc,r32(model+0xc)+1);ret();return
+  if a==SELECT:ret(selected_index);return
+  if a==0x47d100:ret(menu);return
+  if a==0x4b1440:delegates+=1;ret(37);return
+@@ -50,6 +176,14 @@
+  if a==0x45ed20:
+   assert regs[0]==5 and cstr(regs[1]) in ['lg_viewgroup','lg_textview'];p=heap;heap+=0x200;children[p]=[];ret(p);return
+  if a==0x47da20:children[regs[0]].append(regs[1]);ret();return
++ if a==0x47db40:children[regs[0]].remove(regs[1]);ret();return
++ if a==0x444c60 or a==0x45ee00 or a==0x47d0e0:ret();return
++ if a==0x4865c0:w32(regs[0]+0x90,regs[1]);ret();return
++ if a==0x420c80:assert regs[0] in (30,31);ret(16);return
++ if a==0x45c920:assert wide(regs[1])=='H2 Classic';ret();return
++ if a==0x485fa0:w32(regs[0]+0x6c,regs[1]);ret();return
++ if a==0x485f80:w32(regs[0]+0x64,regs[1]);ret();return
++ if a==0x4868a0:w32(regs[0]+0x9c,regs[1]);ret();return
+  if a==0x47d7a0:
+   seq=children.get(regs[0],[]);ret(seq[regs[1]] if regs[1]<len(seq) else 0);return
+  if a==0x4aea20:texts[regs[0]]=wide(regs[2]);ret();return
+@@ -62,45 +196,220 @@
+  u.emu_start(addr,stop,count=10000000);assert u.reg_read(UC_MIPS_REG_PC)==stop
+  return u.reg_read(UC_MIPS_REG_V0)
+ def key(code=16,kind=2):u.mem_write(evt,struct.pack('<3I',0,kind,code));return invoke('cassette_settings_key',root,evt)
+-def reset_load():w32(sy['setting_loaded'],0);w32(sy['cassette_enabled'],1)
+-for content,value in [(None,1),(b'H2CV\x01\x00\xff\n',0),(b'H2CV\x01\x01\xfe\n',1),(b'H2CV',1),(b'H2CV\x01\x00\x00\n',1),(b'H2CV\x02\x00\xff\n',1),(b'H2CV\x01\x00\xff\nx',1)]:
+- settings=content;reset_load();invoke('cassette_settings_model',menu);assert r32(sy['cassette_enabled'])==value
++def reset_load():w32(sy['setting_loaded'],0);w32(sy['playback_view'],2)
++for content,value in [
++ (None,2),(b'H2CV\x01\x00\xff\n',0),(b'H2CV\x01\x01\xfe\n',1),
++ (b'H2CV\x01\x02\xfd\n',2),(b'H2CV\x01\x03\xfc\n',3),(b'H2CV\x01\x04\xfb\n',2),
++ (b'H2CV',2),(b'H2CV\x01\x00\x00\n',2),(b'H2CV\x02\x00\xff\n',2),(b'H2CV\x01\x00\xff\nx',2),
++]:
++ settings=content;reset_load();invoke('cassette_settings_model',menu);assert r32(sy['playback_view'])==value
+ for native_counts in [7,8,9]:
+- invoke('cassette_settings_model',menu);assert r32(sy['cassette_menu_index'])==native_counts and r32(model+0xc)==native_counts+1
+-row=invoke('cassette_settings_row',listview,9,0,1);assert [texts[x] for x in children[row]]==['Cassette animation','On']
++ invoke('cassette_settings_model',menu);assert r32(sy['cassette_menu_index'])==native_counts and r32(model+0xc)==native_counts+3
++row=invoke('cassette_settings_row',listview,9,0,1);assert [texts[x] for x in children[row]]==['Now Playing view','Classic']
+ w32(listview+0xc4,5);children[container]=[0,0,0,0,row]
+ assert invoke('cassette_settings_row',listview,2,0,0)==0xabcdef
+-call(0x900000,14,state);assert r32(sy['active'])==state
+-assert key()==1 and r32(sy['cassette_enabled'])==0 and renames==1 and texts[children[row][1]]=='Off'
++# Exercise the compiled target of the native first-paint call before any tick.
++site = 0x437370
++with Path('analysis28/buildroot/usr/bin/hiby_player').open('rb') as player:
++ player.seek(site - 0x400000)
++ instruction, = struct.unpack('<I', player.read(4))
++assert instruction >> 26 == 3
++entry = (instruction & 0x03ffffff) << 2
++assert entry == sy['cassette_playing_init']
++# A new Stock plane keeps the native callbacks, widget state and redraw path.
++settings=b'H2CV\x01\x03\xfc\n';reset_load()
++for image_view in (wall,cover):
++ w32(image_view+0x50,0x483660)
++stock_widgets=[wall,cover,controls,title,r32(progress)]
++stock_widgets.extend(r32(state+off) for off in (0x10,0x14,0x30,0x528,0x52c))
++before_widgets=[bytes(u.mem_read(widget+0x24,0x94)) for widget in stock_widgets]
++before_reads=file_reads
++assert call(entry,0,state)==17 and r32(sy['playback_view'])==3
++calls.clear()
++assert call(0x900000,14,state)==17 and [address for address,_ in calls]==['0x435860']
++assert [bytes(u.mem_read(widget+0x24,0x94)) for widget in stock_widgets]==before_widgets
++assert file_reads==before_reads and r32(sy['active'])==0
++settings=b'H2CV\x01\x01\xfe\n';reset_load()
++before_reads=file_reads
++assert call(entry,0,state)==17 and r32(sy['playback_view'])==1
++assert file_reads==before_reads and r32(wall+0x50)==sy['cassette_draw']
++assert not r32(controls+0x4c)&2
++invoke('cassette_plane_destroy',state);destroyed.clear()
++u.mem_write(cover+0x24,struct.pack('<4I',0,25,260,215))
++settings=b'H2CV\x01\x00\xff\n';reset_load()
++before_reads=file_reads
++assert call(entry,0,state)==17 and r32(sy['playback_view'])==0
++assert file_reads==before_reads and r32(wall+0x50)==sy['cassette_draw']
++assert r32(controls+0x4c)&2
++w32(cover+0x74,wallimage);call(sy['cassette_draw'],wall,surface)
++assert r32(pixels+4*(50*320+120))==0x253647
++settings=None;reset_load()
++before_reads=file_reads
++assert call(entry,0,state)==17 and r32(sy['active'])==state
++assert file_reads==before_reads
++assert r32(wall+0x50)==sy['cassette_draw'] and r32(cover+0x50)==sy['cassette_draw']
++assert r32(controls+0x4c)&2
++assert [r32(title+0x24+i*4) for i in range(4)]==[130,98,176,24]
++assert key()==1 and r32(sy['playback_view'])==3 and texts[children[row][1]]=='Stock'
++assert renames==1 and settings==b'H2CV\x01\x03\xfc\n'
++assert key()==1 and r32(sy['playback_view'])==0 and renames==2 and texts[children[row][1]]=='Artwork'
+ phase_before=r32(sy['phase']);call(0x900000,14,state)
+ assert r32(sy['phase'])==phase_before and r32(sy['active'])==state
++assert r32(controls+0x4c)&2
+ assert [r32(cover+0x24+i*4) for i in range(4)]==[0,25,260,215]
+-assert [r32(title+0x24+i*4) for i in range(4)]==[10,130,240,26]
+-assert r32(title+0x64)==20 and r32(title+0x6c)==0xedb72b
++assert [r32(title+0x24+i*4) for i in range(4)]==[14,160,292,22]
++assert r32(title+0x64)==20 and r32(title+0x6c)==0xffecc4
+ for off in [0x10,0x14,0x30,0x528,0x52c]:assert r32(r32(state+off)+0x4c)&2
+ assert r32(r32(progress)+0x4c)&2 and not r32(title+0x4c)&2
+-# Actual stock Show album art branch and actual native imageview callback.
++# HiBy selects the source bitmap, and Artwork suppresses the wallpaper.
++art_pixels=0x1040000
++u.mem_write(artimage,struct.pack('<5I',art_pixels,8*6*4,4,8,6))
++u.mem_write(art_pixels,struct.pack('<48I',*[0xff332200+i for i in range(48)]))
+ for album_art in [0,1]:
+  for reg,val in [(UC_MIPS_REG_S0,state),(UC_MIPS_REG_GP,0x7855c0),(UC_MIPS_REG_SP,0x10ff000)]:u.reg_write(reg,val)
+  w32(0x10ff010,0x7855c0)
+  u.emu_start(0x435dcc,0x435e04,count=100000);assert u.reg_read(UC_MIPS_REG_PC) in [0x435e00,0x435e04]
+  assert r32(cover+0x74)==(artimage if album_art else wallimage)
+  u.mem_write(surface+12,struct.pack('<2I',0,25));call(sy['cassette_draw'],cover,surface)
+- assert r32(pixels+4*(60*320+40))==(0xffffff if album_art else 0x203040)
+- assert r32(pixels+4*(150*320+5))==(0x2d3136 if album_art else 0x10141a) and r32(pixels+4*(80*320+280))==0x10141a
+- before=r32(pixels+4*(150*320+5));call(sy['cassette_draw'],cover,surface);assert r32(pixels+4*(150*320+5))==before
++ assert r32(pixels+4*(33*320+100))==(0x332201 if album_art else 0x253647)
++ assert r32(pixels+4*(80*320+280))==0x151e29
+  assert u.mem_read(pixels+320*240*4,64)==b'\x77'*64
+-# The top bar remains custom even with animation Off.
+-calls.clear();call(sy['cassette_topbar_draw'],0x100a000,surface);assert '0x478900' not in [x[0] for x in calls]
+-assert r32(pixels)==0x10141a
+-reset_load();invoke('cassette_settings_model',menu);assert r32(sy['cassette_enabled'])==0
+-assert key(0x800)==1 and r32(sy['cassette_enabled'])==1
++reset_load();invoke('cassette_settings_model',menu);assert r32(sy['playback_view'])==0
++assert key(0x800)==1 and r32(sy['playback_view'])==1
+ call(0x900000,14,state);assert r32(sy['phase'])!=phase_before
++assert not r32(controls+0x4c)&2
+ for code,kind in [(16,0),(16,1),(32,2),(4,2),(8,2)]:assert key(code,kind)==37
+ selected_index=0;assert key()==37;selected_index=9
+ w32(r32(menu+0x144)+0x4c,0);assert key()==37;w32(r32(menu+0x144)+0x4c,2)
+ for io_fail in ['open','write','close','rename']:
+- old=settings;assert key()==1 and r32(sy['cassette_enabled'])==1 and settings==old and texts[children[row][1]]=='Error'
++ old=settings;assert key()==1 and r32(sy['playback_view'])==1 and settings==old and texts[children[row][1]]=='Error'
+ io_fail=None
++assert key()==1 and r32(sy['playback_view'])==2 and texts[children[row][1]]=='Classic'
++reset_load();invoke('cassette_settings_model',menu);assert r32(sy['playback_view'])==2
++album_art=0
++call(0x900000,14,state);call(sy['cassette_draw'],cover,surface)
++assert r32(controls+0x4c)&2
++assert [r32(title+0x24+i*4) for i in range(4)]==[130,98,176,24]
++assert r32(title+0x6c)==0x183d43 and r32(pixels+4*(25*320))==0xf3efe4
++assert r32(pixels+4*(25*320+319))==0xf3efe4
++assert r32(pixels+4*(42*320+14))==0x20484b
++album_art=1
++art_pixels=0x1040000
++u.mem_write(artimage,struct.pack('<5I',art_pixels,8*6*4,4,8,6))
++u.mem_write(art_pixels,struct.pack('<48I',*[0xff332200+i for i in range(48)]))
++w32(cover+0x74,artimage)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(42*320+14))==0x20484b  # outside the disc
++assert r32(pixels+4*(92*320+64))==0x0f3035  # spindle hole
++assert r32(pixels+4*(92*320+28))==0x332211  # left edge of the cover
++assert r32(pixels+4*(92*320+100))==0x332216  # right edge of the cover
++assert r32(pixels+4*(92*320+101))==0x0f3035  # dark rim
++assert r32(pixels+4*(92*320+102))==0x20484b
++assert r32(pixels+4*(141*320+113))==0x20484b
++# Missing artwork uses the disc in Now Playing and leaves the last good cover for Home.
++w32(cover+0x74,wallimage)
++call(sy['cassette_draw'],cover,surface)
++assert r32(pixels+4*(92*320+72))==0xd7b46a
+ invoke('cassette_plane_destroy',state);assert destroyed==[state] and r32(sy['active'])==0
+-print('PASS: menu append after filtered stock rows; default On; validated persistent On/Off reload; both activation keys; scrolling row refresh; modal/other-key delegation; save failures preserve preference; Off removes cassette but keeps custom title/quality/progress/count/time and hides original overlays/lyrics; real stock Show album art selection and image callback restored; 12.5% artwork visibility with solid text and dark sidebar/topbar; framebuffer bounds; lifecycle invalidation.')
++home = 0x1030000
++focus = 0x1031000
++children[root] = []
++w32(home + 0xf8, root)
++w32(home + 0x120, focus)
++w32(home + 0x560, 1)
++captions = ['Categoría', 'Archivos', 'Ajustes de música', '系統設定']
++for row, caption in enumerate(captions):
++ u.mem_write(home + 0x130 + row * 0x100, (caption + '\0').encode('utf-16-le'))
++
++def check_home(expected_pixel):
++ before_reads = file_reads
++ call(sy['classic_launcher_setup'],root,home)
++ assert file_reads == before_reads
++ visible_rows = children[root].copy()
++ assert [wide(r32(label+0x9c)) for label in visible_rows] == captions
++ for row, label in enumerate(visible_rows):
++  assert [r32(label + offset) for offset in (0x24, 0x28, 0x2c, 0x30)] == [14, 25 + row * 34, 174, 33]
++  assert r32(label+0x90)==0x86
++ assert r32(visible_rows[1]+0x6c)==0xfffaf2
++ opens_after_setup = len(font_opens)
++ draw = r32(focus+0x50)
++ call(draw,focus,surface)
++ assert r32(pixels+4*(58*320))==0xd3dbcf
++ assert r32(pixels+4*(59*320))==0xbadfeb
++ assert r32(pixels+4*(89*320+207))==0x225880
++ assert r32(pixels+4*(86*320+208))==0xd3dbcf
++ assert r32(pixels+4*(76*320+214))==expected_pixel
++ w32(home + 0x560, 0)
++ invoke('classic_launcher_refresh',home)
++ call(draw,focus,surface)
++ assert r32(pixels+4*(25*320))==0xbadfeb
++ assert r32(pixels+4*(55*320+207))==0x225880
++ assert r32(pixels+4*(59*320))==0xf3efe4
++ assert r32(pixels+4*(89*320+207))==0xf3efe4
++ assert r32(pixels+4*(25*320+208))==0xd3dbcf
++ assert r32(pixels+4*(76*320+214))==expected_pixel
++ w32(home + 0x560, 1)
++ assert file_reads == before_reads and len(font_opens) == opens_after_setup
++ invoke('classic_launcher_destroy',home)
++ assert not children[root]
++
++check_home(0x332201)
++same_path = path
++path = '0:/Music/different.flac'
++check_home(0x332201)
++path = same_path
++album_art = 0
++check_home(0x20484b)
++selected_index = native_counts+2
++font_row = invoke('cassette_settings_row', listview, selected_index, 0, 1)
++font_fields = children[font_row]
++children[container].extend([0, font_row])
++assert [texts[x] for x in font_fields] == ['UI font', 'Classic']
++
++def live_fonts():
++ return tuple(r32(font_native + 0xac + 268*i) for i in range(r32(font_native + 0xf54)))
++
++font_classic_available = False
++invoke('classic_ui_font_init', font_native, 0)
++assert live_fonts() == stock_fonts and not r32(sy['ui_font_error'])
++font_classic_available = True
++invoke('classic_ui_font_init', font_native, 0)
++assert live_fonts() == (classic_font, *stock_fonts)
++assert font_opens[-1] == '/mnt/sd_0/fonts/Helvetica.ttc'
++call(sy['cassette_draw'], cover, surface)
++assert r32(pixels+4*(173*320+15)) == 0x465e59
++w32(font_cache, 11)
++assert key() == 1 and [texts[x] for x in font_fields] == ['UI font', 'HiBy (stock)']
++assert live_fonts() == stock_fonts and font_released == [classic_font]
++assert r32(font_cache) == 0 and font_updates == [font_caption] and not font_locked
++assert key() == 1 and texts[font_fields[1]] == 'Acentos.TTC'
++assert live_fonts() == (accents_font, *stock_fonts)
++assert font_data == 'Acentos.TTC\0'.encode('utf-16-le')
++assert font_opens[-1] == '/mnt/sd_0/fonts/Acentos.TTC'
++w32(font_cache, 11)
++assert key() == 1 and texts[font_fields[1]] == 'Error' and wide(sy['ui_font_name']) == 'Acentos.TTC'
++assert live_fonts() == (accents_font, *stock_fonts) and r32(font_cache) == 11
++assert key() == 1 and texts[font_fields[1]] == 'Zulu.ttf'
++assert live_fonts() == (zulu_font, *stock_fonts) and font_released[-1] == accents_font
++previous_font_data = font_data
++io_fail = 'rename'
++w32(font_cache, 11)
++assert key() == 1 and texts[font_fields[1]] == 'Error'
++assert live_fonts() == (zulu_font, *stock_fonts) and font_released[-1] == classic_font
++assert r32(font_cache) == 11 and font_data == previous_font_data and len(font_updates) == 3
++io_fail = None
++assert key() == 1 and texts[font_fields[1]] == 'Classic' and r32(font_cache) == 0
++assert live_fonts() == (classic_font, *stock_fonts) and font_released[-1] == zulu_font
++assert key() == 1 and texts[font_fields[1]] == 'HiBy (stock)'
++w32(sy['ui_font_loaded'], 0)
++invoke('classic_ui_font_init', font_native, 0)
++assert live_fonts() == stock_fonts and wide(sy['ui_font_name']) == '-'
++font_install_error = True
++assert key() == 1 and texts[font_fields[1]] == 'Error'
++assert live_fonts() == stock_fonts and font_released[-1] == accents_font
++font_install_error = False
++font_entries.clear()
++assert key() == 1 and texts[font_fields[1]] == 'Classic'
++assert live_fonts() == (classic_font, *stock_fonts)
++print('PASS: live font switches, cache invalidation, fallback order, redraw, and rollback.')
++print('PASS: menu append after filtered stock rows; default Classic; validated persistent Artwork/Cassette/Classic; both activation keys; scrolling row refresh; modal/other-key delegation; save failures preserve preference; Artwork first frame, stable empty cover slot, Show album art selection, pixelated cover, and hidden stock controls; framebuffer bounds; lifecycle invalidation; split Home selection, local captions and cached artwork.')
+--- a/analysis28/test_r11.py
++++ b/analysis28/test_r11.py
+@@ -59,9 +59,19 @@
+  call(sy['cassette_draw'],r32(state+12),surface)
+  row=bytes(u.mem_read(pixels+(175*320+10)*4,240*4))
+  return sum(row[i:i+4]==struct.pack('<I',0xedb72b) for i in range(0,len(row),4))
+-for enabled in (0,1):
+- w32(sy['cassette_enabled'],enabled);call(0x900000,14,state)
+- assert painted_width()==(target//1000*240)//(226000//1000+1)
++w32(sy['playback_view'],0);call(0x900000,14,state)
++call(sy['cassette_draw'],r32(state+12),surface)
++row=bytes(u.mem_read(pixels+(200*320+14)*4,292*4))
++assert sum(row[i:i+4]==struct.pack('<I',0xf4b765) for i in range(0,len(row),4))==target*292//226000
++w32(sy['playback_view'],1);call(0x900000,14,state)
++assert painted_width()==(target//1000*240)//(226000//1000+1)
++w32(sy['playback_view'],2);call(0x900000,14,state)
++call(sy['cassette_draw'],r32(state+12),surface)
++row=struct.unpack('<292I',u.mem_read(pixels+(198*320+14)*4,292*4))
++fill=target*292//226000
++assert row[:3]==(0x238fd0,)*3 and row[7:9]==(0x1c74a9,0x3e9dd5)
++assert row[fill-1]!=0xc6d0c5 and row[fill:]==(0xc6d0c5,)*(292-fill)
++w32(sy['playback_view'],1)
+ 
+ # Continue to show the pending position across repeated display ticks, then
+ # commit through the REAL native seek callback and seek function.
+@@ -112,4 +122,4 @@
+ w32(title+0xa8,200);w32(title+0xb0,0);ticks=1800;call(0x486f00,20,0);assert r32(title+0xb0)==0
+ w32(title+0xa8,600);w32(title+0xb0,358);w32(title+0xb4,4);w32(title+0xc0,1800)
+ ticks=2000;call(0x486f00,20,0);assert r32(title+0xb0)==359
+-print('PASS: native FF/RW preview and commit; frozen decoder clock; repeated holds; both UI modes; bar pixels; normal/paused playback; start/end clamps; end guard; CUE offset; screen wake; 4-pixel title scroll in both directions; native endpoint dwell and short-title behavior; other widgets unchanged.')
++print('PASS: native FF/RW preview and commit; frozen decoder clock; repeated holds; all three UI modes; bar pixels; normal/paused playback; start/end clamps; end guard; CUE offset; screen wake; 4-pixel title scroll in both directions; native endpoint dwell and short-title behavior; other widgets unchanged.')
+--- a/analysis28/build.py
++++ b/analysis28/build.py
+@@ -24,7 +24,7 @@
+ def jal(name):return 0x0c000000|(symbols[name]>>2)
+ def callback(hi,lo,reg,name,oldhi,oldlo):
+  a=symbols[name];patch_word(hi,0x3c000000|(reg<<16)|((a+0x8000)>>16),oldhi);patch_word(lo,0x24000000|(reg<<21)|(reg<<16)|(a&65535),oldlo)
+-patch_word(0x4b23a0,0x24640001,0x00602021)
++patch_word(0x4b23a0,0x24640003,0x00602021)
+ patch_word(0x4b2878,jal('cassette_settings_model'),0x0411fe29)
+ callback(0x4b2540,0x4b2544,3,'cassette_settings_row',0x8f839308,0x2463f060)
+ callback(0x4b27b0,0x4b27bc,5,'cassette_settings_key',0x8f859308,0x24a51440)
+@@ -34,6 +34,33 @@
+ patch_word(0x77da88,symbols['cassette_plane_destroy'],0x4364c0)
+ patch_word(0x4326ec,jal('cassette_next_end'),0x0411fad4)
+ 
++# Apply Classic at the initial music_playing_check call in plane creation.
++patch_word(0x437370,jal('cassette_playing_init'),0x0411f93b)
++# Extend the stock launcher instance with four owned LiteGUI text views.
++patch_word(0x7578e4,0x574,0x564)
++patch_word(0x4458b4,jal('classic_launcher_setup'),0x0320f809)
++callback(0x444bb8,0x444bbc,2,'classic_launcher_destroy',0x8f82871c,0x24424c60)
++for a,old in [(0x444ef8,0x0411ffa1),(0x445b50,0x0411fc8b)]:
++ patch_word(a,jal('classic_launcher_refresh'),old)
++
++# Load the user-selected face into LiteGUI's primary font with stock fallback.
++patch_word(0x498634,jal('classic_ui_font_init'),0x0411ff3a)
++
++# Style list bitmaps as LiteGUI loads them.
++patch_word(0x421d50,jal('classic_load_menu_bitmap'),0x0320f809)
++
++# Route the native topbar's initialization and theme reload through its resource IDs.
++patch_word(0x478ea4,jal('classic_load_status_bitmap'),0x0320f809)
++# Scope text changes to the topbar, keeping HiBy's separate high-volume warning.
++for address in (0x478684, 0x4787c4, 0x4795d4):
++ patch_word(address,jal('classic_status_foreground'),0x0320f809)
++patch_word(0x479334,jal('classic_set_status_text_color'),0x0320f809)
++
++# After HiBy loads its config, set both list foregrounds at their source.
++# Preserve the original stack frame and restore the caller's return address.
++patch_word(0x420c5c,jal('classic_apply_list_colors'),0x8fbf02bc)
++patch_word(0x420c74,0x8fbf02bc,0x00001021)
++
+ assert struct.unpack_from('<I',src,0x37384)[0]==0x8f86869c
+ struct.pack_into('<I',dst,0x37384,0x3c060090) # timer callback = 0x900000
+ # Move the new LOAD ahead of DYNAMIC so LOADs remain sorted by virtual address.
