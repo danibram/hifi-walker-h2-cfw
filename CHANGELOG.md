@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0 — Playback fixes
+
+- Add MP3 bitrate and VBR information to the playback screen, with a sample
+  rate fallback when native metadata omits it. Cache the read for each track.
+- Reuse cached Album Artist in Recently Played. Entries without cached
+  metadata use their stored artist and title or the filename.
+- Retain the inherited Cassette interface as a separate buildable source
+  snapshot.
+
+The reported early end of some MP3 tracks is still open.
+
 ## Cassette R12 — Valkavalhalla
 
 R12 changed the version shown on the device to `V2.3 R12`. It retained

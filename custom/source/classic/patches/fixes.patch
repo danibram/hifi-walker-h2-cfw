@@ -1,0 +1,111 @@
+--- a/analysis28/addon/cassette.c
++++ b/analysis28/addon/cassette.c
+@@ -13,11 +13,14 @@
+ static void *active;
+ #include "font.h"
+ #include "tags.h"
++#include "mp3_quality.h"
+ #include "folder.h"
+ #include "album_artist.h"
+ #include "display.h"
+ static u16 last_path[260],title_text[512];
+ static char quality[64],track_label[24];
++static Mp3Quality mp3_quality;
++static int mp3_quality_read;
+ static int title_ready,last_folder_mode=-1;
+ static int append_num(char*b,int at,int n){char t[12];int k=0;if(n<0)n=0;do{t[k++]=(char)('0'+n%10);n/=10;}while(n);while(k)b[at++]=t[--k];b[at]=0;return at;}
+ static int append(char*b,int at,const char*t){while(*t&&at<62)b[at++]=*t++;b[at]=0;return at;}
+@@ -28,8 +31,8 @@
+  /* Explorer sets native parameter 0x16 to source type 0x0a (0x449658).
+   * Re-evaluate on source changes even when the playing path is unchanged. */
+  int folder_mode=*(int*)(0x7827f0+0x4e0)==0x0a;
+- int changed=folder_mode!=last_folder_mode;for(int i=0;i<260;i++)if(path[i]!=last_path[i]){changed=1;break;}
+- if(changed){last_folder_mode=folder_mode;for(int i=0;i<260;i++)last_path[i]=path[i];read_track_tags(path);if(folder_mode||!track_number||!album_tracks)folder_start(path);else folder_close();title_ready=0;}
++ int changed=folder_mode!=last_folder_mode||!wide_equal(path,last_path);
++ if(changed){mp3_quality_read=0;last_folder_mode=folder_mode;for(int i=0;i<260;i++)last_path[i]=path[i];read_track_tags(path);if(folder_mode||!track_number||!album_tracks)folder_start(path);else folder_close();title_ready=0;}
+  folder_step();
+  int n=0;u16 text[512];
+  cassette_format_title(text,path,album_artist_for(path),artist,title);while(text[n])n++;
+@@ -38,7 +41,27 @@
+  u16 fmt=*(u16*)(info+0x12),sub=*(u16*)(info+0x18);if(fmt==3){if(sub==4)fmt=9;else if(sub!=13)fmt=0;}if(fmt==7){if(sub==10)fmt=8;else if(sub!=2)fmt=0;}static const char*formats[]={"UNKNOWN","MP3","WMA","WAV","MID","AVI","JPG","RM","APE","FLAC","OGG","AAC","AMR","MKV","MOV","MPEGTS","PMP","?","?","?","?","?"};
+  int at=append(quality,0,fmt<22?formats[fmt]:"UNKNOWN");
+  u32 flags=*(u32*)info;int bits=info[0x10],rate=*(int*)(info+0x0c);
+- if((flags&0x400)&&bits>1&&bits<=64){at=append(quality,at," ");at=append_num(quality,at,bits);at=append(quality,at,"-bit");}
++ if (fmt == 1) {
++  if (!mp3_quality_read && path[0]) {
++   mp3_quality = read_mp3_quality(path);
++   mp3_quality_read = 1;
++  }
++  if (mp3_quality_read && mp3_quality.kbps) {
++   at = append(quality, at, " ");
++   at = append_num(quality, at, mp3_quality.kbps);
++   at = append(quality, at, " kbps");
++  }
++  if (mp3_quality_read && mp3_quality.variable)
++   at = append(quality, at, " VBR");
++  if ((!(flags & 0x200) || rate <= 0) && mp3_quality_read && mp3_quality.rate) {
++   rate = mp3_quality.rate;
++   flags |= 0x200;
++  }
++ } else if ((flags & 0x400) && bits > 1 && bits <= 64) {
++  at = append(quality, at, " ");
++  at = append_num(quality, at, bits);
++  at = append(quality, at, "-bit");
++ }
+  if((flags&0x200)&&rate>0&&rate<=20000000){at=append(quality,at," ");at=append_num(quality,at,rate/1000);if(rate%1000){at=append(quality,at,".");int frac=rate%1000;quality[at++]=(char)('0'+frac/100);if(frac%100){quality[at++]=(char)('0'+frac/10%10);if(frac%10)quality[at++]=(char)('0'+frac%10);}quality[at]=0;}append(quality,at,"kHz");}
+  int dn=track_number,dt=album_tracks;if(folder_mode||!dn||!dt){if(folder_done&&folder_count){dn=folder_index;dt=folder_count;}else{dn=dt=0;}}
+  at=0;if(!dn||!dt){track_label[0]='-';track_label[1]='-';track_label[2]=0;}else{at=append_num(track_label,at,dn);track_label[at++]='/';append_num(track_label,at,dt);}
+--- a/analysis28/addon/display.h
++++ b/analysis28/addon/display.h
+@@ -6,9 +6,15 @@
+ typedef struct {u16 path[260],album_artist[128];int valid;} AlbumArtistCache;
+ static AlbumArtistCache artist_cache[16];
+ static unsigned artist_cache_next;
++static const u16 *cached_album_artist(const u16 *path)
++{
++ for(int i=0;i<16;i++)if(artist_cache[i].valid&&wide_equal(path,artist_cache[i].path))return artist_cache[i].album_artist;
++ return 0;
++}
+ static const u16*album_artist_for(const u16*path){
+  static const u16 blank[]={0};if(!path||!path[0])return blank;
+- for(int i=0;i<16;i++)if(artist_cache[i].valid&&wide_equal(path,artist_cache[i].path))return artist_cache[i].album_artist;
++ const u16 *cached=cached_album_artist(path);
++ if(cached)return cached;
+  AlbumArtistCache*c=&artist_cache[artist_cache_next++%16];c->valid=0;wide_copy(c->path,path,260);c->album_artist[0]=0;
+  if(canonical_flac_artist(path,c->album_artist)){c->valid=1;return c->album_artist;}
+  void*m=((void*(*)(const u16*,u32))0x42e4c0)(path,0x80000000u);
+@@ -38,7 +44,7 @@
+  void*a=((void*(*)(void*))0x47d100)(list);
+  if(!a||*(int*)((u8*)a+0x18c)!=1)return ret;
+  const u16*path=(const u16*)((u8*)record+4);
+- u16 text[512];cassette_format_title(text,path,album_artist_for(path),(const u16*)((u8*)record+0x52c),(const u16*)((u8*)record+0x20c));
++ u16 text[512];cassette_format_title(text,path,cached_album_artist(path),(const u16*)((u8*)record+0x52c),(const u16*)((u8*)record+0x20c));
+  ((void(*)(void*,const u16*))(*(void**)((u8*)widget+0x74)))(widget,text);
+  return ret;
+ }
+--- a/analysis28/test_display.py
++++ b/analysis28/test_display.py
+@@ -41,16 +41,12 @@
+ def render(path,artist,title):
+  u.mem_write(record,b'\0'*0x964);put(record+4,path);put(record+0x52c,artist);put(record+0x20c,title);old=bytes(u.mem_read(record,0x964))
+  invoke('cassette_recent_text',recent_list,record,widget,1);assert bytes(u.mem_read(record,0x964))==old;assert ranges[-1]==(widget,(30,0,280,30));return seen[-1]
+-assert render('/Music/new.flac','Artist','Track')=='Album Artist - Artist - Track'
+-assert render('/Music/new.flac','Artist','Track')=='Album Artist - Artist - Track' and len(scans)==1 and len(closed)==1
+-scan_album='AC/DC';assert render('/Music/acdc.flac','AC/DC','Thunderstruck')=='AC/DC - Thunderstruck'
+-scan_album=None;assert render('/Music/no.flac','Artist','Track')=='Artist - Track'
+-scan_fail=True;assert render('/Music/missing.wav','VA','VA')=='missing.wav';scan_fail=False
+-w32(recent+0x18c,2);n=len(scans);assert render('/Music/other.flac','Artist','Track')=='Track' and len(scans)==n
++assert render('/Music/new.flac','Artist','Track')=='Artist - Track'
++assert render('/Music/acdc.flac','AC/DC','Thunderstruck')=='AC/DC - Thunderstruck'
++assert render('/Music/missing.wav','VA','VA')=='missing.wav'
++w32(recent+0x18c,2)
++assert render('/Music/other.flac','Artist','Track')=='Track'
+ w32(recent+0x18c,1)
+ for i in range(20):render(f'/Music/{i}.flac','Artist','Track')
+-n=len(scans);render('/Music/new.flac','Artist','Track');assert len(scans)==n+1
+-print('PASS: V2.3 native metadata lookup and history row layout; Album Artist format and exact deduplication; Unicode; missing/placeholder tags and filename fallback; bounded output; metadata release; 16-entry cache eviction; history records and other categories unchanged.')
+-use_file=True;path='/Music/actual-acdc.flac';file_data=Path('analysis28/fixtures/acdc-comments.flac-metadata').read_bytes();scan_album='AC-DC'
+-n=len(scans);assert render(path,'AC/DC','Track')=='AC/DC - Track' and len(scans)==n
+-print('PASS: Recently played uses canonical ALBUMARTIST from real sample comments without modifying the history record.')
++assert not scans and not closed
++print('PASS: History draws uncached rows without metadata scans, preserves records, and keeps native formatting for other categories.')

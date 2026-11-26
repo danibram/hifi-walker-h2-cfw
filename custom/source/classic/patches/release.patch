@@ -1,0 +1,37 @@
+--- a/analysis28/finalize.py
++++ b/analysis28/finalize.py
+@@ -25,9 +25,11 @@
+ Path('analysis28/final.ubifs').write_bytes(b)
+ orig=Path('upload/H2-Firmware-V2.3.upt').read_bytes();assert hashlib.sha256(orig).hexdigest()=='289394f23dbea6943d512fa8cf08b4a2361227def515f397d14b7d301d3a1d20'
+-assert len(b)<=58662912
+-b+=b'\xff'*(58662912-len(b));fw=bytearray(orig);fw[51200:51200+len(b)]=b
++system_size=58662912
++if len(b)>system_size:
++ raise SystemExit(f'SYSTEM.UBI exceeds the stock allocation by {len(b)-system_size:,} bytes ({len(b):,} of {system_size:,} bytes).')
++b+=b'\xff'*(system_size-len(b));fw=bytearray(orig);fw[51200:51200+len(b)]=b
+ old=hashlib.md5(orig[51200:51200+len(b)]).hexdigest().encode();new=hashlib.md5(b).hexdigest().encode();man=bytes(fw[61466624:61466624+259]);assert man.count(old)==1
+ fw[61466624:61466624+259]=man.replace(old,new)
+-out=Path('deliverables/H2-V2.3-Cassette-R11-EXPERIMENTAL');out.mkdir(parents=True,exist_ok=True)
+-(out/'H2-V2.3-Cassette-R11-EXPERIMENTAL.upt').write_bytes(fw)
++out=Path('deliverables/H2-V2.3-Classic-EXPERIMENTAL');out.mkdir(parents=True,exist_ok=True)
++(out/'H2-V2.3-Classic-EXPERIMENTAL.upt').write_bytes(fw)
+ print('Restored metadata for',count,'inodes; firmware SHA256',hashlib.sha256(fw).hexdigest())
+--- a/analysis28/verify.py
++++ b/analysis28/verify.py
+@@ -18,11 +18,14 @@
+  elif stat.S_ISLNK(n.mode):
+   if old.is_symlink():assert os.readlink(old)==n.data.decode(),p
+  for ent in nodes[ino].get('dent',[]):visit(ent.inum,p.rstrip('/')+'/'+ent.name)
+-visit(1,'/');assert paths==set(meta);assert changed==['/usr/bin/hiby_player'],changed
++visit(1,'/');assert paths==set(meta);assert set(changed)=={
++ '/usr/bin/hiby_player',
++ '/usr/resource/product_config.ini',
++},changed
+ elf=ELFFile(open('analysis28/buildroot/usr/bin/hiby_player','rb'));loads=[s for s in elf.iter_segments() if s['p_type']=='PT_LOAD']
+ assert [s['p_vaddr'] for s in loads]==sorted(s['p_vaddr'] for s in loads)
+ assert loads[-1]['p_vaddr']==0x900000 and loads[-1]['p_offset']%65536==0
+-fw=Path('deliverables/H2-V2.3-Cassette-R11-EXPERIMENTAL/H2-V2.3-Cassette-R11-EXPERIMENTAL.upt').read_bytes();orig=Path('upload/H2-Firmware-V2.3.upt').read_bytes()
++fw=Path('deliverables/H2-V2.3-Classic-EXPERIMENTAL/H2-V2.3-Classic-EXPERIMENTAL.upt').read_bytes();orig=Path('upload/H2-Firmware-V2.3.upt').read_bytes()
+ assert len(fw)==len(orig)
+ for lo,hi in [(0,51200),(58714112,61466624),(61466624+259,len(fw))]:assert fw[lo:hi]==orig[lo:hi]
+ manifest=fw[61466624:61466624+259];assert hashlib.md5(fw[51200:58714112]).hexdigest().encode() in manifest
